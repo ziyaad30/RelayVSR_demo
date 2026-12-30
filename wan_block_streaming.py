@@ -47,7 +47,7 @@ class WanBlockStreamer:
         if self.device.type == "cuda" and not torch.cuda.is_available():
             raise RuntimeError("CUDA was requested but is not available.")
 
-        self._handle = safe_open(str(self.path), framework="pt", device="cpu")
+        self._handle = safe_open(str(self.path), framework="pt", device=str(self.device))
         self._handle.__enter__()
         metadata = self._handle.metadata() or {}
         if metadata.get("format") != "refvsr-wan-v1":
