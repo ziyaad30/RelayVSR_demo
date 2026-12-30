@@ -50,7 +50,7 @@ def main() -> None:
 
     # Remove the PyTorch FlexAttention imports. The SDPA inference path below
     # returns SpatialAttentionSpec before any Flex mask construction.
-    t = replace_once(
+    # Postpone annotations because upstream evaluates BlockMask union annotations.\n    if "from __future__ import annotations" not in t:\n        t = t.replace("import math\\n", "from __future__ import annotations\\n\\nimport math\\n", 1)\n\n    t = replace_once(
         t,
         "from torch.nn.attention.flex_attention import (\n    BlockMask,\n    create_block_mask,\n)\nfrom torch.nn.attention.flex_attention import (\n    flex_attention as _flex_attention,\n)\n",
         "# SDPA_PATCH_APPLIED: no FlexAttention/Triton import in the inference path.\n",
