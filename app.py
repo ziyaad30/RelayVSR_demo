@@ -127,6 +127,19 @@ def start_job():
         threading.Thread(target=consume_output, args=(proc, output_path), daemon=True).start()
     return jsonify(id=job_id, state="running"), 202
 
+@app.get("/api/preview")
+def preview():
+    with lock:
+        filename, ready = job.get("output"), job.get("state") == "complete"
+    if not ready or not filename:
+        return jsonify(error="The restored video is not ready yet."), 404
+    path = OUTPUT_DIR / filename
+    if not path.is_file():
+        return jsonify(error="Output file not found."), 404
+    # conditional=True enables HTTP byte-range requests for seeking in the player.
+    return send_file(path, mimetype="video/mp4", as_attachment=False,
+                     conditional=True, etag=True, max_age=0)
+
 @app.get("/api/download")
 def download():
     with lock:
