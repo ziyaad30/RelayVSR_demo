@@ -29,11 +29,13 @@ class WanBlockStreamer:
         *,
         device: torch.device | str = "cuda",
         dtype: torch.dtype = torch.float16,
+        progress_callback=None,
     ) -> None:
         self.model = wan_model
         self.path = Path(checkpoint_path)
         self.device = torch.device(device)
         self.dtype = dtype
+        self.progress_callback = progress_callback
         self._handle: Any = None
         self._hooks: list[Any] = []
         self._lock = RLock()
@@ -90,6 +92,8 @@ class WanBlockStreamer:
                     self._completed_blocks += 1
                     # Match lite_video: trim after every completed block.
                     release_block_memory()
+                    if self.progress_callback is not None:
+                        self.progress_callback("Wan", index, len(self.model.blocks))
             return output
 
         self._hooks.append(block.register_forward_pre_hook(before))
