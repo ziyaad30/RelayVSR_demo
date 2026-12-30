@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
 import time
@@ -27,8 +26,13 @@ CHECKPOINTS = (
     },
 )
 
-CHUNK_SIZE = 8 * 1024 * 1024
-USER_AGENT = "RelayVSR-demo-checkpoint-downloader/1.0"
+CHUNK_SIZE = 4 * 1024 * 1024
+REPORT_INTERVAL = 0.5
+USER_AGENT = "RelayVSR-demo-checkpoint-downloader/1.1"
+
+
+def format_bytes(value: int) -> str:
+    return f"{value / (1024 ** 3):.2f} GiB"
 
 
 def download_checkpoint(url: str, destination: Path) -> None:
@@ -36,89 +40,118 @@ def download_checkpoint(url: str, destination: Path) -> None:
     partial = destination.with_name(destination.name + ".part")
     existing = partial.stat().st_size if partial.exists() else 0
 
-    headers = {"User-Agent": USER_AGENT}
+    headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
     if existing:
         headers["Range"] = f"bytes={existing}-"
 
     request = urllib.request.Request(url, headers=headers)
+    print(f"\nDownloading {destination.name}", flush=True)
+    if existing:
+        print(f"  Existing partial file: {format_bytes(existing)}; requesting resume...", flush=True)
+    else:
+        print("  Connecting to Hugging Face...", flush=True)
+
     try:
-        response = urllib.request.urlopen(request, timeout=90)
+        response = urllib.request.urlopen(request)
     except urllib.error.HTTPError as exc:
         if existing and exc.code == 416:
+            print("  Server rejected the resume range; restarting this file.", flush=True)
             partial.unlink(missing_ok=True)
             return download_checkpoint(url, destination)
-        raise RuntimeError(f"Download failed for {destination.name}: HTTP {exc.code}") from exc
+        raise RuntimeError(f"HTTP {exc.code} while downloading {destination.name}: {exc.reason}") from exc
     except Exception as exc:
-        raise RuntimeError(f"Could not download {destination.name}: {exc}") from exc
+        raise RuntimeError(f"Could not connect to Hugging Face for {destination.name}: {exc}") from exc
 
     with response:
         status = getattr(response, "status", response.getcode())
+        content_range = response.headers.get("Content-Range", "")
+
         if existing and status == 206:
+            try:
+                range_start = int(content_range.split(" ", 1)[1].split("-", 1)[0])
+            except (IndexError, ValueError):
+                raise RuntimeError(
+                    f"{destination.name}: server returned an invalid Content-Range "
+                    f"while resuming: {content_range!r}"
+                )
+            if range_start != existing:
+                raise RuntimeError(
+                    f"{destination.name}: resume offset mismatch "
+                    f"(requested {existing}, server started at {range_start})."
+                )
             mode = "ab"
             downloaded = existing
-            content_range = response.headers.get("Content-Range", "")
-            total = int(content_range.rsplit("/", 1)[-1]) if "/" in content_range else 0
+            total = int(content_range.rsplit("/", 1)[-1])
         else:
+            if existing:
+                print("  Server does not support this resume response; restarting from byte zero.", flush=True)
             mode = "wb"
             downloaded = 0
-            existing = 0
             length = response.headers.get("Content-Length")
             total = int(length) if length and length.isdigit() else 0
 
-        print(f"Downloading {destination.name}" + (f" (resume at {downloaded / 1024**3:.2f} GiB)" if downloaded else ""))
-        last_report = -1
         started = time.monotonic()
+        last_report = started
+        last_report_bytes = downloaded
+        last_percent = -1
 
         with partial.open(mode) as output:
             while True:
                 chunk = response.read(CHUNK_SIZE)
                 if not chunk:
                     break
+
                 output.write(chunk)
                 downloaded += len(chunk)
+                now = time.monotonic()
 
-                if total:
-                    percent = min(100, int(downloaded * 100 / total))
-                    if percent != last_report:
-                        print(
-                            f"  {percent:3d}%  {downloaded / 1024**3:.2f} / "
-                            f"{total / 1024**3:.2f} GiB",
-                            end="\r",
-                            flush=True,
+                if now - last_report >= REPORT_INTERVAL:
+                    elapsed = max(now - started, 0.001)
+                    speed = (downloaded - (existing if mode == "ab" else 0)) / elapsed
+                    if total:
+                        percent = downloaded * 100 / total
+                        eta = (total - downloaded) / speed if speed > 0 else 0
+                        line = (
+                            f"  {percent:5.1f}% | {format_bytes(downloaded)} / "
+                            f"{format_bytes(total)} | {speed / 1024**2:.1f} MiB/s | "
+                            f"ETA {int(eta // 60):02d}:{int(eta % 60):02d}"
                         )
-                        last_report = percent
-                else:
-                    print(f"  {downloaded / 1024**3:.2f} GiB downloaded", end="\r", flush=True)
+                        last_percent = int(percent)
+                    else:
+                        line = f"  {format_bytes(downloaded)} downloaded | {speed / 1024**2:.1f} MiB/s"
+                    sys.stdout.write("\r" + line.ljust(100))
+                    sys.stdout.flush()
+                    last_report = now
+                    last_report_bytes = downloaded
 
-        print()
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
         if total and downloaded != total:
             raise RuntimeError(
-                f"Incomplete download for {destination.name}: "
-                f"received {downloaded} of {total} bytes. Run again to resume."
+                f"Incomplete {destination.name}: received {downloaded} of {total} bytes. "
+                f"The partial file was kept; run again to resume."
             )
         if downloaded == 0:
             raise RuntimeError(f"Downloaded file is empty: {destination.name}")
 
     partial.replace(destination)
-    elapsed = max(time.monotonic() - started, 0.001)
-    print(f"  Saved: {destination} ({destination.stat().st_size / 1024**3:.2f} GiB, {elapsed:.1f}s)")
+    print(f"  Complete: {destination} ({format_bytes(destination.stat().st_size)})", flush=True)
 
 
 def ensure_checkpoint(item: dict) -> Path:
     path = WEIGHTS_DIR / item["name"]
     if path.is_file() and path.stat().st_size > 0:
-        print(f"Found: {path.name} ({path.stat().st_size / 1024**3:.2f} GiB)")
+        print(f"Found existing checkpoint: {path.name} ({format_bytes(path.stat().st_size)})", flush=True)
         return path
 
-    print(f"Missing checkpoint: {path.name}")
-    print("Fetching the official checkpoint from Hugging Face...")
     download_checkpoint(item["url"], path)
     return path
 
 
 def inspect_checkpoint(path: Path, expected_format: str) -> None:
-    print(f"\\nInspecting: {path.name}")
-    print(f"Size: {path.stat().st_size / (1024 ** 3):.3f} GiB")
+    print(f"\nInspecting: {path.name}", flush=True)
+    print(f"Size: {format_bytes(path.stat().st_size)}", flush=True)
 
     with safe_open(str(path), framework="pt", device="cpu") as handle:
         metadata = handle.metadata() or {}
@@ -143,41 +176,38 @@ def inspect_checkpoint(path: Path, expected_format: str) -> None:
 
 def main() -> None:
     print("RelayVSR checkpoint download + compatibility audit")
-    print("Missing original upstream checkpoints are downloaded automatically.")
-    print("Header-only audit: tensor payloads are not loaded into RAM or VRAM.\\n")
+    print("Missing official checkpoints download automatically.")
+    print("Only safetensors headers are inspected; tensor payloads are not loaded.")
 
     if not RELAYVSR_REPO.is_dir():
-        raise FileNotFoundError(
-            f"RelayVSR checkout not found: {RELAYVSR_REPO}\\n"
-            "Update RELAYVSR_REPO at the top of this script."
-        )
+        raise FileNotFoundError(f"RelayVSR checkout not found: {RELAYVSR_REPO}")
 
+    WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)
     free_gib = shutil.disk_usage(RELAYVSR_REPO).free / 1024**3
     print(f"Free disk space: {free_gib:.2f} GiB")
-    missing_bytes = sum(
-        10_850_000_000 if item["name"] == "wan.safetensors" else 140_000_000
+
+    required_gib = sum(
+        9.38 if item["name"] == "wan.safetensors" else 0.13
         for item in CHECKPOINTS
         if not (WEIGHTS_DIR / item["name"]).is_file()
     )
-    if free_gib < missing_bytes / 1024**3 + 1:
+    if free_gib < required_gib + 1:
         raise RuntimeError(
-            f"Not enough free disk space for the missing checkpoint(s). "
-            f"Approximately {missing_bytes / 1024**3:.2f} GiB plus 1 GiB is required."
+            f"Insufficient disk space: need approximately {required_gib + 1:.2f} GiB, "
+            f"have {free_gib:.2f} GiB."
         )
 
-    paths = []
     for item in CHECKPOINTS:
         path = ensure_checkpoint(item)
         inspect_checkpoint(path, item["format"])
-        paths.append(path)
 
-    print("\\nPASS: both official checkpoint files are present and their headers are valid.")
-    print("The model weights were not loaded; this audit does not test inference compatibility.")
+    print("\nPASS: both official checkpoint files are present and their headers are valid.")
+    print("This audit does not load the models or test inference.")
 
 
 if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("\\nDownload interrupted. The .part file is retained; run again to resume.")
+        print("\nInterrupted. Any .part file is kept so the next run can resume.")
         sys.exit(130)
