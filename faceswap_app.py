@@ -171,7 +171,7 @@ def ensure_models() -> None:
         download_file(BUFFALO_URL, buffalo_zip)
         MODEL_DIR.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(buffalo_zip) as archive:
-            archive.extractall(MODEL_DIR)
+            archive.extractall(MODEL_DIR.parent)
         if not all((MODEL_DIR / name).is_file() for name in required_models):
             raise RuntimeError("The downloaded buffalo_l model pack is missing expected model files.")
     download_file(SWAPPER_URL, SWAPPER_PATH)
@@ -375,7 +375,7 @@ PAGE = r"""<!doctype html>
 <div class="setting"><div><label for="targetChoice">Target face selection</label><p>Choose which detected face(s) in each frame to replace.</p></div><select id="targetChoice"><option value="largest">Largest face</option><option value="leftmost">Leftmost face</option><option value="rightmost">Rightmost face</option><option value="all">All detected faces</option></select></div>
 <div class="setting"><div><label for="blend">Swap blend</label><p>Blend the swapped frame with the original video frame.</p></div><div class="range"><output id="blendValue">1.00</output><input id="blend" type="range" min="0" max="1" step=".01" value="1"></div></div>
 <div class="setting"><div><label for="maxFrames">Maximum frames</label><p>0 processes the full video; use 24 for a short test.</p></div><input id="maxFrames" type="number" min="0" max="1000000" value="0"></div>
-<div class="note"><b>Model downloads:</b> On first run the app downloads the buffalo_l face-analysis pack and inswapper_128 model into <code>weights/faceswap</code>. Later runs reuse them. Processing is local. Use only faces and videos you have permission to edit; disclose synthetic edits where appropriate.</div>
+<div class="note"><b>Model downloads:</b> On first run the app downloads the buffalo_l face-analysis pack and inswapper_128 model into <code>weights/faceswap</code>. Later runs reuse them. Processing is local. The pretrained models are licensed for non-commercial research use only; contact InsightFace for commercial licensing. Only edit faces and videos you have permission to use.</div>
 <button class="run" id="start" disabled>Start face swap</button></section>
 </main><aside class="column">
 <section class="panel"><div class="panel-head"><h2><span class="tag">03</span>Job monitor</h2><span class="meta" id="state">IDLE</span></div>
