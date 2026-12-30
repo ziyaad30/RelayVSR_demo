@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -27,109 +28,196 @@ CHECKPOINTS = (
 )
 
 CHUNK_SIZE = 4 * 1024 * 1024
-USER_AGENT = "RelayVSR-demo-checkpoint-downloader/1.2"
+MAX_DOWNLOAD_ATTEMPTS = 20
+RETRY_DELAY_SECONDS = 3
+USER_AGENT = "RelayVSR-demo-checkpoint-downloader/2.0"
 
 
 def format_bytes(value: int) -> str:
     return f"{value / (1024 ** 3):.2f} GiB"
 
 
+def parse_content_range(value: str) -> tuple[int, int, int]:
+    try:
+        unit, spec = value.strip().split(" ", 1)
+        byte_range, total_text = spec.split("/", 1)
+        start_text, end_text = byte_range.split("-", 1)
+        if unit.lower() != "bytes" or total_text == "*":
+            raise ValueError
+        start, end, total = int(start_text), int(end_text), int(total_text)
+        if start < 0 or end < start or total <= end:
+            raise ValueError
+        return start, end, total
+    except (ValueError, TypeError):
+        raise RuntimeError(f"Invalid Content-Range header: {value!r}") from None
+
+
 def download_checkpoint(url: str, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_name(destination.name + ".part")
-    existing = partial.stat().st_size if partial.exists() else 0
+    expected_total: int | None = None
 
-    headers = {
-        "User-Agent": USER_AGENT,
-        "Accept-Encoding": "identity",
-    }
-    if existing:
-        headers["Range"] = f"bytes={existing}-"
+    for attempt in range(1, MAX_DOWNLOAD_ATTEMPTS + 1):
+        existing = partial.stat().st_size if partial.exists() else 0
+        headers = {
+            "User-Agent": USER_AGENT,
+            "Accept-Encoding": "identity",
+            "Cache-Control": "no-cache",
+        }
+        if existing:
+            headers["Range"] = f"bytes={existing}-"
 
-    request = urllib.request.Request(url, headers=headers)
-    print(f"\\nDownloading {destination.name}", flush=True)
-    if existing:
-        print(f"Resuming from {format_bytes(existing)}...", flush=True)
-
-    try:
-        response = urllib.request.urlopen(request, timeout=90)
-    except urllib.error.HTTPError as exc:
-        if existing and exc.code == 416:
-            print("Resume offset was rejected; restarting this checkpoint.", flush=True)
-            partial.unlink(missing_ok=True)
-            return download_checkpoint(url, destination)
-        raise RuntimeError(
-            f"HTTP {exc.code} while downloading {destination.name}: {exc.reason}"
-        ) from exc
-    except Exception as exc:
-        raise RuntimeError(
-            f"Could not connect to Hugging Face for {destination.name}: {exc}"
-        ) from exc
-
-    with response:
-        status = getattr(response, "status", response.getcode())
-        content_range = response.headers.get("Content-Range", "")
-
-        if existing and status == 206:
-            try:
-                range_spec = content_range.split(" ", 1)[1]
-                range_start, range_end = range_spec.split("/", 1)[0].split("-", 1)
-                range_start = int(range_start)
-                range_end = int(range_end)
-                total = int(range_spec.rsplit("/", 1)[1])
-            except (IndexError, ValueError):
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            response = urllib.request.urlopen(request, timeout=90)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 416 and existing:
+                content_range = exc.headers.get("Content-Range", "")
+                if content_range.startswith("bytes */"):
+                    server_total = int(content_range.rsplit("/", 1)[1])
+                    if existing == server_total:
+                        partial.replace(destination)
+                        print(f"Complete: {destination.name} ({format_bytes(server_total)})")
+                        return
                 raise RuntimeError(
-                    f"Invalid Content-Range while resuming {destination.name}: "
-                    f"{content_range!r}"
-                )
-            if range_start != existing:
+                    f"Server rejected resume at byte {existing}; "
+                    f"Content-Range={content_range!r}"
+                ) from exc
+            if attempt == MAX_DOWNLOAD_ATTEMPTS:
                 raise RuntimeError(
-                    f"Resume offset mismatch for {destination.name}: "
-                    f"requested {existing}, server started at {range_start}."
+                    f"HTTP {exc.code} downloading {destination.name}: {exc.reason}"
+                ) from exc
+            print(f"HTTP {exc.code}; retrying in {RETRY_DELAY_SECONDS}s "
+                  f"({attempt}/{MAX_DOWNLOAD_ATTEMPTS})...", flush=True)
+            time.sleep(RETRY_DELAY_SECONDS)
+            continue
+        except Exception as exc:
+            if attempt == MAX_DOWNLOAD_ATTEMPTS:
+                raise RuntimeError(
+                    f"Could not connect to Hugging Face for {destination.name}: {exc}"
+                ) from exc
+            print(f"Connection interrupted ({exc}); retrying in "
+                  f"{RETRY_DELAY_SECONDS}s ({attempt}/{MAX_DOWNLOAD_ATTEMPTS})...",
+                  flush=True)
+            time.sleep(RETRY_DELAY_SECONDS)
+            continue
+
+        try:
+            with response:
+                status = getattr(response, "status", response.getcode())
+                if status == 206:
+                    start, end, total = parse_content_range(
+                        response.headers.get("Content-Range", "")
+                    )
+                    if start != existing:
+                        raise RuntimeError(
+                            f"Resume offset mismatch: requested {existing}, "
+                            f"server started at {start}."
+                        )
+                    if expected_total is not None and total != expected_total:
+                        raise RuntimeError(
+                            f"File size changed during download: "
+                            f"{expected_total} -> {total} bytes."
+                        )
+                    expected_total = total
+                    mode = "ab"
+                    initial = existing
+                    expected_response_bytes = end - start + 1
+                elif status == 200:
+                    # The server ignored Range. Restart cleanly rather than append
+                    # a complete response to a partial file.
+                    total_header = response.headers.get("Content-Length")
+                    if not total_header or not total_header.isdigit():
+                        raise RuntimeError("Server omitted a valid Content-Length.")
+                    total = int(total_header)
+                    if expected_total is not None and total != expected_total:
+                        raise RuntimeError(
+                            f"File size changed during download: "
+                            f"{expected_total} -> {total} bytes."
+                        )
+                    expected_total = total
+                    mode = "wb"
+                    initial = 0
+                    expected_response_bytes = total
+                else:
+                    raise RuntimeError(f"Unexpected HTTP status {status}.")
+
+                if expected_total <= 0:
+                    raise RuntimeError("Server reported an invalid file size.")
+
+                received_this_attempt = 0
+                with partial.open(mode) as output, tqdm(
+                    total=expected_total,
+                    initial=initial,
+                    desc=destination.name,
+                    unit="B",
+                    unit_scale=True,
+                    unit_divisor=1024,
+                    dynamic_ncols=True,
+                    smoothing=0.08,
+                    mininterval=0.2,
+                    file=sys.stdout,
+                ) as progress:
+                    while True:
+                        chunk = response.read(CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+                        received_this_attempt += len(chunk)
+                        progress.update(len(chunk))
+                    output.flush()
+
+                actual_size = partial.stat().st_size
+                if actual_size == expected_total:
+                    partial.replace(destination)
+                    print(
+                        f"Complete: {destination.name} "
+                        f"({format_bytes(actual_size)})",
+                        flush=True,
+                    )
+                    return
+
+                if actual_size > expected_total:
+                    raise RuntimeError(
+                        f"Download exceeded expected size: "
+                        f"{actual_size} > {expected_total} bytes."
+                    )
+
+                missing = expected_total - actual_size
+                print(
+                    f"Connection ended early: {format_bytes(actual_size)} of "
+                    f"{format_bytes(expected_total)}; {format_bytes(missing)} "
+                    f"remaining. Resuming automatically "
+                    f"({attempt}/{MAX_DOWNLOAD_ATTEMPTS})...",
+                    flush=True,
                 )
-            if range_end >= total or range_end < range_start:
-                raise RuntimeError(f"Invalid byte range returned for {destination.name}.")
-            mode = "ab"
-            initial = existing
-        else:
-            if existing:
-                print("Server restarted the response; downloading from byte zero.", flush=True)
-            mode = "wb"
-            initial = 0
-            length = response.headers.get("Content-Length")
-            total = int(length) if length and length.isdigit() else None
-
-        with partial.open(mode) as output:
-            with tqdm(
-                total=total,
-                initial=initial,
-                desc=destination.name,
-                unit="B",
-                unit_scale=True,
-                unit_divisor=1024,
-                dynamic_ncols=True,
-                smoothing=0.08,
-                mininterval=0.2,
-                file=sys.stdout,
-            ) as progress:
-                while True:
-                    chunk = response.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    output.write(chunk)
-                    progress.update(len(chunk))
-
-        downloaded = partial.stat().st_size
-        if total is not None and downloaded != total:
-            raise RuntimeError(
-                f"Incomplete {destination.name}: received {downloaded} of {total} bytes. "
-                "The .part file was kept; run again to resume."
+        except Exception as exc:
+            if isinstance(exc, RuntimeError) and (
+                "Resume offset mismatch" in str(exc)
+                or "File size changed" in str(exc)
+                or "Invalid Content-Range" in str(exc)
+                or "exceeded expected size" in str(exc)
+            ):
+                raise
+            if attempt == MAX_DOWNLOAD_ATTEMPTS:
+                raise RuntimeError(
+                    f"Download failed after {MAX_DOWNLOAD_ATTEMPTS} attempts: {exc}. "
+                    f"Partial data remains at {partial}."
+                ) from exc
+            print(
+                f"Download connection failed ({exc}); retrying automatically "
+                f"({attempt}/{MAX_DOWNLOAD_ATTEMPTS})...",
+                flush=True,
             )
-        if downloaded == 0:
-            raise RuntimeError(f"Downloaded file is empty: {destination.name}")
 
-    partial.replace(destination)
-    print(f"Complete: {destination.name} ({format_bytes(destination.stat().st_size)})", flush=True)
+        if attempt < MAX_DOWNLOAD_ATTEMPTS:
+            time.sleep(RETRY_DELAY_SECONDS)
+
+    current = partial.stat().st_size if partial.exists() else 0
+    raise RuntimeError(
+        f"Could not finish {destination.name} after {MAX_DOWNLOAD_ATTEMPTS} "
+        f"attempts. Kept {format_bytes(current)} in {partial}; run again to resume."
+    )
 
 
 def ensure_checkpoint(item: dict) -> Path:
@@ -143,7 +231,7 @@ def ensure_checkpoint(item: dict) -> Path:
 
 
 def inspect_checkpoint(path: Path, expected_format: str) -> None:
-    print(f"\\nInspecting: {path.name}", flush=True)
+    print(f"\nInspecting: {path.name}", flush=True)
     print(f"Size: {format_bytes(path.stat().st_size)}", flush=True)
 
     with safe_open(str(path), framework="pt", device="cpu") as handle:
@@ -170,6 +258,7 @@ def inspect_checkpoint(path: Path, expected_format: str) -> None:
 def main() -> None:
     print("RelayVSR checkpoint download + compatibility audit")
     print("Missing official checkpoints download automatically.")
+    print("Interrupted transfers resume automatically using .part files.")
     print("Only safetensors headers are inspected; tensor payloads are not loaded.")
 
     if not RELAYVSR_REPO.is_dir():
@@ -194,7 +283,7 @@ def main() -> None:
         path = ensure_checkpoint(item)
         inspect_checkpoint(path, item["format"])
 
-    print("\\nPASS: both official checkpoint files are present and their headers are valid.")
+    print("\nPASS: both official checkpoint files are present and their headers are valid.")
     print("This audit does not load the models or test inference.")
 
 
@@ -202,5 +291,5 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("\\nInterrupted. Any .part file is kept so the next run can resume.")
+        print("\nInterrupted. Any .part file is kept so the next run can resume.")
         sys.exit(130)
