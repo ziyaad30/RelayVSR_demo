@@ -27,7 +27,7 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 
 lock = threading.Lock()
 job = {
-    "id": None, "state": "idle", "message": "Ready when you are.",
+    "id": None, "state": "idle", "message": "Ready when you are.", "input_file": None,
     "progress": 0, "faces": 0, "input_name": None, "output": None,
     "input_width": 0, "input_height": 0, "output_width": 0,
     "output_height": 0, "started": None, "elapsed": None, "error": None,
@@ -239,7 +239,7 @@ def start_job():
             id=job_id, state="running", message="Starting image enhancement…",
             progress=1, faces=0, input_name=filename, output=None,
             input_width=0, input_height=0, output_width=0, output_height=0,
-            started=time.perf_counter(), elapsed=None, error=None,
+            started=time.perf_counter(), elapsed=None, error=None, input_file=input_path.name,
         )
 
     thread = threading.Thread(
@@ -249,6 +249,20 @@ def start_job():
     )
     thread.start()
     return jsonify(id=job_id, state="running"), 202
+
+
+@app.get("/api/input-preview")
+def input_preview():
+    with lock:
+        filename = job.get("input_file")
+    if not filename:
+        return jsonify(error="The original image is not available."), 404
+    path = UPLOAD_DIR / filename
+    if not path.is_file():
+        return jsonify(error="Original image not found."), 404
+    import mimetypes
+    mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return send_file(path, mimetype=mime, as_attachment=False, max_age=0)
 
 
 @app.get("/api/preview")
