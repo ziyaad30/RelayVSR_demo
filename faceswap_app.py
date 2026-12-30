@@ -150,13 +150,51 @@ def ensure_models() -> None:
         "det_10g.onnx", "w600k_r50.onnx", "2d106det.onnx",
         "1k3d68.onnx", "genderage.onnx"
     )
-    if not all((MODEL_DIR / name).is_file() for name in required_models):
+
+    def model_is_ready(name: str) -> bool:
+        path = MODEL_DIR / name
+        return path.is_file() and path.stat().st_size > 1024
+
+    if not all(model_is_ready(name) for name in required_models):
         download_file(BUFFALO_URL, buffalo_zip)
-        MODEL_DIR.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(buffalo_zip) as archive:
-            archive.extractall(MODEL_DIR.parent)
-        if not all((MODEL_DIR / name).is_file() for name in required_models):
-            raise RuntimeError("The downloaded buffalo_l model pack is missing expected model files.")
+        MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+        # The release ZIP has appeared with different parent-folder layouts.
+        # Copy the expected ONNX files by basename rather than assuming one
+        # exact directory structure inside the archive.
+        found = set()
+        try:
+            with zipfile.ZipFile(buffalo_zip) as archive:
+                for info in archive.infolist():
+                    basename = Path(info.filename.replace("\\\\", "/")).name
+                    if basename not in required_models or info.is_dir():
+                        continue
+                    target = MODEL_DIR / basename
+                    with archive.open(info) as source, target.open("wb") as dest:
+                        shutil.copyfileobj(source, dest)
+                    if target.stat().st_size > 1024:
+                        found.add(basename)
+                    else:
+                        target.unlink(missing_ok=True)
+        except zipfile.BadZipFile as exc:
+            buffalo_zip.unlink(missing_ok=True)
+            raise RuntimeError(
+                "The buffalo_l download is not a valid ZIP file. Delete weights/faceswap/buffalo_l.zip and retry."
+            ) from exc
+
+        missing = [name for name in required_models if not model_is_ready(name)]
+        if missing:
+            archive_entries = []
+            with zipfile.ZipFile(buffalo_zip) as archive:
+                archive_entries = archive.namelist()[:12]
+            raise RuntimeError(
+                "The buffalo_l archive was downloaded, but these model files were not found: "
+                + ", ".join(missing)
+                + ". Archive entries: "
+                + ", ".join(archive_entries)
+                + ". The app now searches nested ZIP folders automatically."
+            )
+
     download_file(SWAPPER_URL, SWAPPER_PATH)
 
 
