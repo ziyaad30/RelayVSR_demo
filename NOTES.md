@@ -130,3 +130,14 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - Added `tests/verify_streaming_checkpoint_forward.py`. It loads the actual Wan and Flash checkpoint non-block weights, runs Wan's real 30-block streaming conditioning precompute and one generated latent frame, primes Flash endpoint conditioning using that latent, then runs one real Flash restoration frame.
 - Every transformer block is staged from the real safetensors checkpoint by its forward hook and returned to meta after execution. The script checks latent/output shapes, finite values, and that all transformer blocks are released after each stage.
 - This is the first real model-forward milestone. It is a small 16×16 input smoke test, not a claim of practical full-resolution speed or video quality.
+
+
+### 2026-12-30 — Real checkpoint-backed Wan + Flash forward passed
+- User ran `tests/verify_streaming_checkpoint_forward.py` successfully using the original Wan and Flash safetensors checkpoints.
+- Wan: all 30 real transformer blocks streamed through static conditioning and one generated latent frame.
+- Flash: all 10 real transformer blocks streamed through endpoint conditioning and one restoration frame.
+- Flash output shape: `(1, 3, 64, 64)`; peak allocated CUDA memory: 833.9 MiB.
+- Both models released every streamed transformer block back to meta after execution.
+- Fixed Flash staging to wrap its direct `prime_condition()` and `forward_video()` method calls; normal PyTorch forward hooks are not invoked by those direct calls.
+- Added root `run_video.py`, a PyCharm-ready video-to-MP4 runner using the upstream collaborative streaming pipeline and the low-memory checkpoint loader. It defaults to a two-frame smoke run; set `MAX_FRAMES = None` for the full input after the smoke run passes.
+- Next: run `run_video.py` on the bundled upstream demo input. This validates decoding, collaborative windowing, frame output, and MP4 encoding. Full-resolution memory feasibility and visual quality are not yet established.
