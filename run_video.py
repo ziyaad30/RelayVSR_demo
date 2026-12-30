@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Iterator
 
 import torch
+import torch.nn.functional as F
 from tqdm import tqdm
 
 
@@ -16,8 +17,12 @@ from tqdm import tqdm
 PROJECT_ROOT = Path(__file__).resolve().parent
 RELAYVSR_ROOT = Path(r"C:\Users\User\Desktop\tests\RelayVSR")
 
-INPUT_VIDEO = RELAYVSR_ROOT / "assets" / "demo" / "input.mp4"
-OUTPUT_VIDEO = PROJECT_ROOT / "outputs" / "relayvsr_smoke.mp4"
+INPUT_VIDEO = Path(r"C:\Users\User\Desktop\tests\lite_video\outputs\video_1212532685.mp4")
+
+# The trained RelayVSR checkpoints are natively 4×. The final video can be
+# delivered at 1×, 2× or 4× by high-quality downsampling of the 4× restoration.
+OUTPUT_SCALE = 2  # choose 1, 2 or 4
+OUTPUT_VIDEO = PROJECT_ROOT / "outputs" / f"relayvsr_{OUTPUT_SCALE}x_smoke.mp4"
 
 WAN_CHECKPOINT = RELAYVSR_ROOT / "weights" / "wan.safetensors"
 FLASH_CHECKPOINT = RELAYVSR_ROOT / "weights" / "flash.safetensors"
@@ -71,6 +76,8 @@ def main() -> None:
         raise RuntimeError("CUDA is unavailable.")
     if WINDOW_SIZE < 2:
         raise ValueError("WINDOW_SIZE must be at least 2.")
+    if OUTPUT_SCALE not in (1, 2, 4):
+        raise ValueError("OUTPUT_SCALE must be 1, 2 or 4.")
     if not INPUT_VIDEO.exists():
         raise FileNotFoundError(f"Input video not found: {INPUT_VIDEO}")
     for checkpoint in (WAN_CHECKPOINT, FLASH_CHECKPOINT):
@@ -98,7 +105,7 @@ def main() -> None:
     print(f"PyTorch {torch.__version__}; CUDA device: {torch.cuda.get_device_name(device)}")
     print(f"Input:  {INPUT_VIDEO}")
     print(f"Output: {OUTPUT_VIDEO}")
-    print(f"FPS: {fps}; frame limit: {MAX_FRAMES or 'all'}")
+    print(f"FPS: {fps}; frame limit: {MAX_FRAMES or 'all'}; output scale: {OUTPUT_SCALE}x")
     _report_memory("before loading")
 
     print("Loading real Wan + Flash checkpoints with per-block streaming...")
@@ -161,8 +168,17 @@ def main() -> None:
                 dynamic_ncols=True,
             )
             for result in progress:
+                prediction = result.rgb
+                if OUTPUT_SCALE != 4:
+                    prediction = F.interpolate(
+                        prediction,
+                        scale_factor=OUTPUT_SCALE / 4.0,
+                        mode="bilinear",
+                        align_corners=False,
+                        antialias=True,
+                    )
                 rgb = (
-                    result.rgb[0]
+                    prediction[0]
                     .add(1)
                     .mul_(127.5)
                     .clamp_(0, 255)
