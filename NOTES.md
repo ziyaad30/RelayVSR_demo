@@ -86,3 +86,9 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - User successfully ran `apply_wan_sdpa_patch.py` against the upstream checkout at `C:\\Users\\User\\Desktop\\tests\\RelayVSR`; installer reported `PASS: SDPA patch applied` and created `.pre_sdpa` backups.
 - Added `verify_wan_sdpa_patch.py` to run the next lightweight validation entirely from Python: syntax checks, absence of FlexAttention/Triton imports, SDPA route checks, direct import of the patched spatial-attention module, and a small real SDPA forward pass. It does not load model weights or require diffusers/accelerate.
 - Not yet run by the user. No full Wan transformer import or model inference pass is claimed.
+
+### 2026-12-30 — Extended Wan streaming validation
+- User ran `verify_wan_streaming_rollover.py`: 5 sequential frames passed; 32 cached tokens retained for the 2-frame window.
+- User ran `verify_wan_streaming_stress.py`: 32 sequential frames passed; 28 cache rollovers; exactly 64/64 tokens retained; outputs and cached K/V remained finite; cache stayed bounded; peak allocated VRAM 9.4 MiB.
+- These results validate the synthetic tiny Wan streaming path, not full checkpoint inference.
+- Added `verify_flash_streaming_sdpa.py` to validate the separate Flash restoration network's endpoint conditioning, SDPA local attention, multi-frame decode, and bounded per-layer video KV cache. Awaiting user run.
