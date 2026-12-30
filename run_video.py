@@ -31,7 +31,7 @@ FIDELITY_WEIGHT = float(os.environ.get("CODEFORMER_FIDELITY", "0.80"))
 RESTORE_STRENGTH = float(os.environ.get("CODEFORMER_STRENGTH", "0.65"))
 
 # 0 means process the whole video. Set to e.g. 24 for a one-second test.
-MAX_FRAMES = int(os.environ.get("CODEFORMER_MAX_FRAMES", "48"))
+MAX_FRAMES = int(os.environ.get("CODEFORMER_MAX_FRAMES", "0"))
 
 # Mobile RetinaFace is lighter than the ResNet50 detector.
 DETECTION_MODEL = "retinaface_mobile0.25"
