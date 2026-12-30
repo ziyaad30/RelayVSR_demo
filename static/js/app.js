@@ -1,5 +1,49 @@
 const $ = id => document.getElementById(id);
 let selectedFile = null, pollTimer = null;
+
+// Persist only UI settings in this browser. Uploaded video files are never stored.
+const SETTINGS_KEY = "framework.beta.settings.v1";
+const settingIds = ["fidelity", "strength", "backgroundEnhance", "outputResolution", "backgroundStrength", "frameLimit"];
+
+function saveSettings() {
+  const settings = {
+    fidelity: $("fidelity").value,
+    strength: $("strength").value,
+    backgroundEnhance: $("backgroundEnhance").checked,
+    outputResolution: $("outputResolution").value,
+    backgroundStrength: $("backgroundStrength").value,
+    frameLimit: $("frameLimit").value
+  };
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+  catch (_) { /* Storage may be disabled or unavailable in private browsing. */ }
+}
+
+function restoreSettings() {
+  let settings;
+  try {
+    const saved = localStorage.getItem(SETTINGS_KEY);
+    if (!saved) return;
+    settings = JSON.parse(saved);
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) return;
+  } catch (_) { return; }
+
+  if (typeof settings.fidelity === "string" && Number.isFinite(Number(settings.fidelity)) && Number(settings.fidelity) >= 0 && Number(settings.fidelity) <= 1) $("fidelity").value = settings.fidelity;
+  if (typeof settings.strength === "string" && Number.isFinite(Number(settings.strength)) && Number(settings.strength) >= 0 && Number(settings.strength) <= 1) $("strength").value = settings.strength;
+  if (typeof settings.backgroundEnhance === "boolean") $("backgroundEnhance").checked = settings.backgroundEnhance;
+  if (settings.outputResolution === "original" || settings.outputResolution === "2x") $("outputResolution").value = settings.outputResolution;
+  if (typeof settings.backgroundStrength === "string" && Number.isFinite(Number(settings.backgroundStrength)) && Number(settings.backgroundStrength) >= 0 && Number(settings.backgroundStrength) <= 1) $("backgroundStrength").value = settings.backgroundStrength;
+  if (typeof settings.frameLimit === "string" && /^\\d+$/.test(settings.frameLimit) && Number(settings.frameLimit) <= 1000000) $("frameLimit").value = settings.frameLimit;
+
+  ["fidelity", "strength", "backgroundStrength"].forEach(id => {
+    $(id + "Value").textContent = Number($(id).value).toFixed(2);
+  });
+}
+
+restoreSettings();
+settingIds.forEach(id => {
+  const eventName = id === "backgroundEnhance" || id === "outputResolution" ? "change" : "input";
+  $(id).addEventListener(eventName, saveSettings);
+});
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),3800)}
 function bytes(value){if(!value)return "0 B";const units=["B","KB","MB","GB"],i=Math.min(Math.floor(Math.log(value)/Math.log(1024)),3);return (value/Math.pow(1024,i)).toFixed(i?1:0)+" "+units[i]}
 function chooseFile(file){if(!file)return;if(!/\.(mp4|mov|mkv|webm|avi)$/i.test(file.name)){toast("Choose an MP4, MOV, MKV, WEBM or AVI video.");return}selectedFile=file;$("dropTitle").textContent="Video selected";$("dropSubtitle").textContent="Ready for restoration";$("fileName").textContent=file.name;$("fileSize").textContent=bytes(file.size)+" · ready to process";$("fileRow").classList.remove("hidden");$("startButton").disabled=false}
