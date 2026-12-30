@@ -104,3 +104,12 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - Corrected the rollover metric: the implementation trims the previous cache before appending the current frame, so cache length remains at the fixed limit after it fills. The revised test checks the exact expected token count after every frame and counts rollover frames after the window fills.
 - Added `audit_relayvsr_checkpoints.py`. It reads only safetensors headers and JSON metadata for Wan and Flash; it does not materialize tensor payloads or load model weights. It validates the expected RelayVSR checkpoint formats and Flash endpoint/temporal/upscale settings.
 - Upstream `load_checkpoints()` currently uses `load_file(..., device="cpu")` for both complete checkpoints before moving both models to CUDA. That is not an acceptable assumption for this 16 GB RAM / 4 GB VRAM target; checkpoint header audit comes first, followed by a deliberate low-memory loading design.
+
+### 2026-12-30 — Full checkpoint structure validation and repository cleanup
+- User ran `verify_checkpoint_model_structure.py` successfully on PyTorch 2.6.0+cu124 / Diffusers 0.37.1.
+- Wan: all 834 checkpoint tensor keys and shapes match; 5,033,156,288 parameters.
+- Flash: all 200 checkpoint tensor keys and shapes match; 31,934,208 parameters.
+- Both models were instantiated on the meta device; no checkpoint tensor payloads were loaded.
+- Moved all diagnostic/probe scripts into `tests/\`. Root is reserved for operational entry points, reusable implementation modules, and project documentation. Checkpoint downloader/auditor and SDPA patch installer remain at root because they are actual project utilities.
+- Next engineering task: implement the real low-memory checkpoint loader/weight streaming path. Do not add another standalone test script unless it directly validates a concrete implementation milestone. Keep test scripts under `tests/\`.
+- Important: matching tensor names/shapes is not a full load test. Wan's checkpoint metadata selects Triton by default; the loader must explicitly override it to SDPA. Flash's backend must likewise be set to SDPA. Full inference memory feasibility remains unproven.
