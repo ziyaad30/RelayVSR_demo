@@ -113,3 +113,8 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - Moved all diagnostic/probe scripts into `tests/\`. Root is reserved for operational entry points, reusable implementation modules, and project documentation. Checkpoint downloader/auditor and SDPA patch installer remain at root because they are actual project utilities.
 - Next engineering task: implement the real low-memory checkpoint loader/weight streaming path. Do not add another standalone test script unless it directly validates a concrete implementation milestone. Keep test scripts under `tests/\`.
 - Important: matching tensor names/shapes is not a full load test. Wan's checkpoint metadata selects Triton by default; the loader must explicitly override it to SDPA. Flash's backend must likewise be set to SDPA. Full inference memory feasibility remains unproven.
+
+### 2026-12-30 — First real-checkpoint block staging implementation
+- Added root module `checkpoint_streaming.py`: reads only the tensors belonging to one named module from a safetensors handle, transfers them to the requested device/dtype, assigns them into a meta-initialized module, and can release that module back to meta after use.
+- Added `tests/verify_block_weight_streaming.py`: constructs Wan and Flash skeletons on meta, stages Wan block 0 and Flash block 0 from the actual downloaded checkpoint files onto CUDA FP16, verifies the parameters reside on CUDA, releases them back to meta, and reports per-block/peak CUDA memory.
+- This is the next real-weight milestone. It does not yet perform a transformer forward pass or prove the full pipeline fits; successful execution will validate the storage/staging mechanism before integrating staging into the 30-block Wan forward loop and Flash execution.
