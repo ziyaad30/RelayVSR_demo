@@ -29,7 +29,7 @@ def reference(q, k, v, spec):
                     ids.append(kt * h * w + ky * w + kx)
         idx = torch.tensor(ids, device=q.device)
         # [B, heads, D] x [B, heads, neighborhood, D]
-        qv = q[:, qi].transpose(1, 2)
+        qv = q[:, qi]
         kv = k[:, idx].permute(0, 2, 1, 3)
         vv = v[:, idx].permute(0, 2, 1, 3)
         scores = (qv.unsqueeze(2) * kv).sum(-1) * scale
