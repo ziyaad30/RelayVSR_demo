@@ -105,7 +105,7 @@ def main() -> None:
         print(f"PASS: Wan output {tuple(latent.shape)}; all 30 blocks released.")
 
         print("3/4 Preparing real Flash endpoint conditioning...")
-        condition = flash.prepare_condition(latent[:, :, 0])
+        condition = flash.prepare_condition(latent[:, :, 0].to(dtype=DTYPE))
         assert_blocks_released(flash, "backbone.blocks")
         print("PASS: Flash endpoint condition prepared; all 10 Flash blocks released.")
 
