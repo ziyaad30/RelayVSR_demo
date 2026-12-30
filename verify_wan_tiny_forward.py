@@ -53,7 +53,8 @@ def main() -> int:
         torch.cuda.reset_peak_memory_stats()
 
         video = torch.randn(1, 4, 2, 4, 4, device="cuda", dtype=torch.float16)
-        timestep = torch.tensor([500], device="cuda", dtype=torch.long)
+        # Wan 2.2 expects one timestep per video token: [batch, frames * height * width].
+        timestep = torch.full((1, 2 * 4 * 4), 500, device="cuda", dtype=torch.long)
         text = torch.randn(1, 6, 32, device="cuda", dtype=torch.float16)
 
         with torch.inference_mode():
