@@ -1,225 +1,308 @@
 from __future__ import annotations
 
+import importlib.util
+import os
+import shutil
+import subprocess
 import sys
 import time
+import urllib.request
+import zipfile
 from pathlib import Path
-from typing import Iterator
 
+import cv2
+import numpy as np
 import torch
-import torch.nn.functional as F
 from tqdm import tqdm
 
 
 # ---------------------------------------------------------------------------
-# Configuration — edit these paths/settings in PyCharm.
+# PyCharm configuration
 # ---------------------------------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-RELAYVSR_ROOT = Path(r"C:\Users\User\Desktop\tests\RelayVSR")
-
 INPUT_VIDEO = Path(r"C:\Users\User\Desktop\tests\lite_video\outputs\video_1212532685.mp4")
+OUTPUT_VIDEO = PROJECT_ROOT / "outputs" / "codeformer_restored.mp4"
 
-# The trained RelayVSR checkpoints are natively 4×. The final video can be
-# delivered at 1×, 2× or 4× by high-quality downsampling of the 4× restoration.
-OUTPUT_SCALE = 2  # choose 1, 2 or 4
-OUTPUT_VIDEO = PROJECT_ROOT / "outputs" / f"relayvsr_{OUTPUT_SCALE}x_smoke.mp4"
+# CodeFormer controls:
+# Higher FIDELITY_WEIGHT preserves the original face more strongly.
+# RESTORE_STRENGTH blends the restored face result with the original frame.
+FIDELITY_WEIGHT = 0.80
+RESTORE_STRENGTH = 0.65
 
-WAN_CHECKPOINT = RELAYVSR_ROOT / "weights" / "wan.safetensors"
-FLASH_CHECKPOINT = RELAYVSR_ROOT / "weights" / "flash.safetensors"
+# 0 means process the whole video. Set to e.g. 24 for a one-second test.
+MAX_FRAMES = 48
 
-# Start with two frames to validate the complete video I/O path.
-# Set to None after the smoke run to process the entire video.
-MAX_FRAMES: int | None = 2
-
-# Number of frames per overlapping reference window (upstream default: 16).
-WINDOW_SIZE = 16
-
-SEED = 42
-CPU_THREADS = 4
+# Mobile RetinaFace is lighter than the ResNet50 detector.
+DETECTION_MODEL = "retinaface_mobile0.25"
 DEVICE = "cuda"
-DTYPE = torch.float16
+CPU_THREADS = 4
 OVERWRITE_OUTPUT = True
 
-
-def _report_memory(label: str) -> None:
-    try:
-        import psutil
-
-        process_gib = psutil.Process().memory_info().rss / 2**30
-        available_gib = psutil.virtual_memory().available / 2**30
-        print(
-            f"RAM [{label}]: process {process_gib:.2f} GiB; "
-            f"system available {available_gib:.2f} GiB"
-        )
-    except ImportError:
-        pass
+VENDOR_ROOT = PROJECT_ROOT / "_vendor"
+CODEFORMER_ROOT = VENDOR_ROOT / "CodeFormer"
+WEIGHTS_ROOT = PROJECT_ROOT / "weights"
+CODEFORMER_WEIGHTS = WEIGHTS_ROOT / "CodeFormer" / "codeformer.pth"
+FACELIB_WEIGHTS = WEIGHTS_ROOT / "facelib"
 
 
-def _input_packets(frames, fps) -> Iterator:
-    from refvsr_inference.runtime.streaming import InputFrame
+def ensure_dependencies() -> None:
+    packages = {
+        "addict": "addict",
+        "lmdb": "lmdb",
+        "yaml": "PyYAML",
+        "yapf": "yapf",
+        "scipy": "scipy",
+        "skimage": "scikit-image",
+        "requests": "requests",
+    }
+    missing = [package for module, package in packages.items()
+               if importlib.util.find_spec(module) is None]
+    if missing:
+        print("Installing CodeFormer runtime dependencies: " + ", ".join(missing), flush=True)
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *missing
+        ])
 
-    try:
-        for index, rgb in enumerate(frames):
-            yield InputFrame(
-                index=index,
-                rgb=rgb,
-                source_time=index / float(fps),
-            )
-    finally:
-        close = getattr(frames, "close", None)
-        if close is not None:
-            close()
+
+def download_file(url: str, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_file() and destination.stat().st_size > 1024:
+        return
+
+    partial = destination.with_suffix(destination.suffix + ".part")
+    request = urllib.request.Request(url, headers={"User-Agent": "CodeFormer-video-runner"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        total = int(response.headers.get("Content-Length", "0"))
+        with partial.open("wb") as output, tqdm(
+            total=total or None, unit="B", unit_scale=True,
+            desc=f"Downloading {destination.name}", dynamic_ncols=True
+        ) as progress:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                output.write(chunk)
+                progress.update(len(chunk))
+    partial.replace(destination)
+
+
+def ensure_codeformer_source() -> None:
+    marker = CODEFORMER_ROOT / "basicsr" / "archs" / "codeformer_arch.py"
+    if marker.is_file():
+        return
+
+    VENDOR_ROOT.mkdir(parents=True, exist_ok=True)
+    archive = VENDOR_ROOT / "CodeFormer-main.zip"
+    download_file("https://codeload.github.com/sczhou/CodeFormer/zip/refs/heads/master", archive)
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(VENDOR_ROOT)
+    extracted = VENDOR_ROOT / "CodeFormer-master"
+    if not (extracted / "basicsr" / "archs" / "codeformer_arch.py").is_file():
+        raise RuntimeError("Downloaded CodeFormer source has an unexpected layout.")
+    if CODEFORMER_ROOT.exists():
+        shutil.rmtree(CODEFORMER_ROOT)
+    extracted.rename(CODEFORMER_ROOT)
+    archive.unlink(missing_ok=True)
+
+
+def ensure_weights() -> None:
+    download_file(
+        "https://github.com/sczhou/CodeFormer/releases/download/v0.1.0/codeformer.pth",
+        CODEFORMER_WEIGHTS,
+    )
+    if DETECTION_MODEL == "retinaface_mobile0.25":
+        detector_name = "detection_mobilenet0.25_Final.pth"
+    else:
+        detector_name = "detection_Resnet50_Final.pth"
+    download_file(
+        f"https://github.com/sczhou/CodeFormer/releases/download/v0.1.0/{detector_name}",
+        FACELIB_WEIGHTS / detector_name,
+    )
+
+
+def configure_imports() -> None:
+    if str(CODEFORMER_ROOT) not in sys.path:
+        sys.path.insert(0, str(CODEFORMER_ROOT))
+    os.chdir(CODEFORMER_ROOT)
+
+
+def create_audio_muxer(silent_video: Path, original: Path, final: Path) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        try:
+            import imageio_ffmpeg
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except ImportError as error:
+            raise RuntimeError(
+                "FFmpeg is required to preserve the original speech/audio. "
+                "Install imageio-ffmpeg in this Python environment and rerun."
+            ) from error
+
+    command = [
+        ffmpeg, "-y", "-i", str(silent_video), "-i", str(original),
+        "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "copy",
+        "-shortest", "-movflags", "+faststart", str(final),
+    ]
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
 def main() -> None:
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is unavailable.")
-    if WINDOW_SIZE < 2:
-        raise ValueError("WINDOW_SIZE must be at least 2.")
-    if OUTPUT_SCALE not in (1, 2, 4):
-        raise ValueError("OUTPUT_SCALE must be 1, 2 or 4.")
-    if not INPUT_VIDEO.exists():
+        raise RuntimeError("CUDA is unavailable; this runner is configured for the GTX 1650.")
+    if not INPUT_VIDEO.is_file():
         raise FileNotFoundError(f"Input video not found: {INPUT_VIDEO}")
-    for checkpoint in (WAN_CHECKPOINT, FLASH_CHECKPOINT):
-        if not checkpoint.is_file():
-            raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
-    if OUTPUT_VIDEO.exists() and not OVERWRITE_OUTPUT:
-        raise FileExistsError(f"Output already exists: {OUTPUT_VIDEO}")
     if INPUT_VIDEO.resolve() == OUTPUT_VIDEO.resolve():
         raise ValueError("Input and output paths must differ.")
+    if OUTPUT_VIDEO.exists() and not OVERWRITE_OUTPUT:
+        raise FileExistsError(OUTPUT_VIDEO)
 
-    if str(PROJECT_ROOT) not in sys.path:
-        sys.path.insert(0, str(PROJECT_ROOT))
-    if str(RELAYVSR_ROOT) not in sys.path:
-        sys.path.insert(0, str(RELAYVSR_ROOT))
+    ensure_dependencies()
+    ensure_codeformer_source()
+    configure_imports()
+    ensure_weights()
 
-    from refvsr_inference.media import VideoWriter, input_fps, iter_frames
-    from refvsr_inference.models.wan.sampling import WanVSRPipeline
-    from refvsr_inference.runtime.streaming import CollaborativeFrameStream
-    from streaming_checkpoints import load_streaming_checkpoints
+    from torchvision.transforms.functional import normalize
+    from basicsr.archs.codeformer_arch import CodeFormer
+    from basicsr.utils import img2tensor, tensor2img
+    from facelib.utils.face_restoration_helper import FaceRestoreHelper
+    import facelib.utils.face_restoration_helper as face_helper_module
 
     torch.set_num_threads(CPU_THREADS)
     device = torch.device(DEVICE)
-    fps = input_fps(INPUT_VIDEO)
+    torch.backends.cudnn.benchmark = False
 
     print(f"PyTorch {torch.__version__}; CUDA device: {torch.cuda.get_device_name(device)}")
     print(f"Input:  {INPUT_VIDEO}")
     print(f"Output: {OUTPUT_VIDEO}")
-    print(f"FPS: {fps}; frame limit: {MAX_FRAMES or 'all'}; output scale: {OUTPUT_SCALE}x")
-    _report_memory("before loading")
+    print(f"CodeFormer fidelity: {FIDELITY_WEIGHT:.2f}; blend: {RESTORE_STRENGTH:.2f}")
+    print("Loading CodeFormer (FP32; no GFPGAN, no Real-ESRGAN)...", flush=True)
 
-    print("Loading real Wan + Flash checkpoints with per-block streaming...")
-    block_progress = tqdm(
-        total=None,
-        desc="Checkpoint blocks",
-        unit="block",
-        dynamic_ncols=True,
-        position=0,
-    )
+    net = CodeFormer(
+        dim_embd=512, codebook_size=1024, n_head=8, n_layers=9,
+        connect_list=["32", "64", "128", "256"],
+    ).to(device)
+    checkpoint = torch.load(CODEFORMER_WEIGHTS, map_location="cpu", weights_only=False)
+    state = checkpoint.get("params_ema", checkpoint)
+    net.load_state_dict(state, strict=True)
+    net.eval()
+    del checkpoint, state
 
-    def report_block(model_name: str, index: int, total: int) -> None:
-        block_progress.update(1)
-        block_progress.set_postfix(model=model_name, block=f"{index + 1}/{total}")
-
-    wan_streamer = flash_streamer = None
-    try:
-        wan, flash, wan_streamer, flash_streamer, stats = load_streaming_checkpoints(
-            WAN_CHECKPOINT,
-            FLASH_CHECKPOINT,
-            device=device,
-            dtype=DTYPE,
-            progress_callback=report_block,
-        )
-    except Exception:
-        block_progress.close()
-        raise
-    print(
-        "Non-block weights resident on GPU: "
-        f"Wan {stats['wan_non_block_bytes'] / 2**20:.1f} MiB; "
-        f"Flash {stats['flash_non_block_bytes'] / 2**20:.1f} MiB."
-    )
-    _report_memory("after loading")
-    torch.cuda.reset_peak_memory_stats(device)
-
-    pipeline = WanVSRPipeline(
-        scheduler_config={"num_train_timesteps": 1000, "shift": 5.0},
-        sampling={
-            "execution_mode": "streaming",
-            "num_inference_steps": 1,
-            "timesteps": [1000],
-            "guidance_scale": 1.0,
-            "seed": SEED,
-            "kv_cache_window_size": wan.temporal_context_frames,
-        },
-    )
-    print("Preparing Wan's static streaming conditioning...")
-    pipeline.prepare_streaming(
-        model=wan,
-        prompt_embeds=wan.prompt_embeds,
+    # Parsing is disabled for a lighter pipeline. The upstream helper creates
+    # its parser even when use_parse=False, so bypass that unnecessary model.
+    face_helper_module.init_parsing_model = lambda *args, **kwargs: None
+    face_helper = FaceRestoreHelper(
+        upscale_factor=1,
+        face_size=512,
+        crop_ratio=(1, 1),
+        det_model=DETECTION_MODEL,
+        save_ext="png",
+        use_parse=False,
         device=device,
-        compute_dtype=DTYPE,
-    )
-    print("PASS: Wan conditioning ready; all Wan transformer blocks released.")
-
-    stream = CollaborativeFrameStream(
-        wan_model=wan,
-        flash_model=flash,
-        wan_pipeline=pipeline,
-        prompt_embeds=wan.prompt_embeds,
-        device=device,
-        compute_dtype=DTYPE,
-        window_size=WINDOW_SIZE,
-        seed=SEED,
     )
 
-    frames = iter_frames(INPUT_VIDEO, max_frames=MAX_FRAMES)
-    packets = _input_packets(frames, fps)
+    capture = cv2.VideoCapture(str(INPUT_VIDEO))
+    if not capture.isOpened():
+        raise RuntimeError(f"Could not open input video: {INPUT_VIDEO}")
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    if not fps or fps <= 0:
+        capture.release()
+        raise RuntimeError("Could not determine input frame rate.")
+
+    limit = frame_count if MAX_FRAMES == 0 else min(frame_count, MAX_FRAMES)
+    OUTPUT_VIDEO.parent.mkdir(parents=True, exist_ok=True)
+    silent_video = OUTPUT_VIDEO.with_name(OUTPUT_VIDEO.stem + ".silent.mp4")
+    writer = cv2.VideoWriter(
+        str(silent_video), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height)
+    )
+    if not writer.isOpened():
+        capture.release()
+        raise RuntimeError("Could not create temporary output video.")
+
     started = time.perf_counter()
-    output_count = 0
+    restored_frames = 0
+    no_face_frames = 0
     try:
-        with VideoWriter(OUTPUT_VIDEO, fps) as writer:
-            progress = tqdm(
-                stream.frames(packets),
-                total=MAX_FRAMES,
-                desc="RelayVSR",
-                unit="frame",
-                dynamic_ncols=True,
-            )
-            for result in progress:
-                prediction = result.rgb
-                if OUTPUT_SCALE != 4:
-                    prediction = F.interpolate(
-                        prediction,
-                        scale_factor=OUTPUT_SCALE / 4.0,
-                        mode="bilinear",
-                        align_corners=False,
-                        antialias=True,
-                    )
-                rgb = (
-                    prediction[0]
-                    .add(1)
-                    .mul_(127.5)
-                    .clamp_(0, 255)
-                    .to(torch.uint8)
+        with tqdm(total=limit, desc="CodeFormer", unit="frame", dynamic_ncols=True) as bar:
+            while restored_frames < limit:
+                ok, frame = capture.read()
+                if not ok:
+                    break
+
+                original = frame.copy()
+                face_helper.clean_all()
+                face_helper.read_image(frame)
+                face_count = face_helper.get_face_landmarks_5(
+                    only_center_face=False, resize=640, eye_dist_threshold=5
                 )
-                writer.write(rgb.permute(1, 2, 0).contiguous().cpu())
-                output_count += 1
-                progress.set_postfix(
-                    keyframes=stream.keyframe_count,
-                    window=f"{result.window_start}-{result.window_end}",
-                )
-            progress.close()
-        elapsed = time.perf_counter() - started
-        peak_mib = torch.cuda.max_memory_allocated(device) / 2**20
-        print(f"PASS: saved {output_count} frames to {OUTPUT_VIDEO}")
-        print(f"Elapsed: {elapsed:.2f}s; average: {elapsed / max(output_count, 1):.2f}s/frame")
-        print(f"Peak allocated CUDA memory: {peak_mib:.1f} MiB")
-        print(f"Wan reference frames generated: {stream.keyframe_count}")
+
+                if face_count:
+                    face_helper.align_warp_face()
+                    for cropped_face in face_helper.cropped_faces:
+                        face_tensor = img2tensor(
+                            cropped_face.astype(np.float32) / 255.0,
+                            bgr2rgb=True, float32=True,
+                        )
+                        normalize(
+                            face_tensor, (0.5, 0.5, 0.5), (0.5, 0.5, 0.5),
+                            inplace=True,
+                        )
+                        face_tensor = face_tensor.unsqueeze(0).to(device)
+                        with torch.inference_mode():
+                            output = net(face_tensor, w=FIDELITY_WEIGHT, adain=True)[0]
+                        restored_face = tensor2img(
+                            output, rgb2bgr=True, min_max=(-1, 1)
+                        ).astype(np.uint8)
+                        face_helper.add_restored_face(restored_face, cropped_face)
+                        del face_tensor, output
+
+                    face_helper.get_inverse_affine(None)
+                    restored = face_helper.paste_faces_to_input_image()
+                    if restored is not None:
+                        if restored.shape[:2] != original.shape[:2]:
+                            restored = cv2.resize(
+                                restored, (width, height), interpolation=cv2.INTER_LANCZOS4
+                            )
+                        frame_out = cv2.addWeighted(
+                            original, 1.0 - RESTORE_STRENGTH,
+                            restored, RESTORE_STRENGTH, 0.0,
+                        )
+                    else:
+                        frame_out = original
+                else:
+                    no_face_frames += 1
+                    frame_out = original
+
+                writer.write(frame_out)
+                restored_frames += 1
+                bar.update(1)
+                bar.set_postfix(faces=int(face_count), no_face=no_face_frames)
+
+                if restored_frames % 12 == 0:
+                    del frame_out
+                    if torch.cuda.is_available():
+                        torch.cuda.synchronize()
+            elapsed = time.perf_counter() - started
     finally:
-        packets.close()
-        wan_streamer.close()
-        flash_streamer.close()
-        block_progress.close()
+        capture.release()
+        writer.release()
+
+    if restored_frames == 0:
+        silent_video.unlink(missing_ok=True)
+        raise RuntimeError("No frames were read from the input video.")
+
+    print(f"Processed {restored_frames} frames; frames without detected faces: {no_face_frames}")
+    print(f"Face-restoration time: {elapsed:.1f}s ({elapsed / restored_frames:.2f}s/frame)")
+    print("Restoring the original audio track...", flush=True)
+    try:
+        create_audio_muxer(silent_video, INPUT_VIDEO, OUTPUT_VIDEO)
+    finally:
+        silent_video.unlink(missing_ok=True)
+
+    print(f"PASS: saved video with original audio: {OUTPUT_VIDEO}")
 
 
 if __name__ == "__main__":
