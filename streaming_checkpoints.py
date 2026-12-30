@@ -80,7 +80,7 @@ class _BlockStreamer:
         self.block_prefix = block_prefix.rstrip(".")
         self.device = torch.device(device)
         self.dtype = dtype
-        self._handle: Any = safe_open(str(self.path), framework="pt", device="cpu")
+        self._handle: Any = safe_open(str(self.path), framework="pt", device=str(self.device))
         self._handle.__enter__()
         self._hooks: list[Any] = []
         self._active: set[int] = set()
