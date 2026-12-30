@@ -9,7 +9,7 @@ from safetensors import safe_open
 
 from checkpoint_streaming import (
     load_safetensors_module,
-    trim_host_working_set,
+    release_block_memory,
     unload_module_to_meta,
 )
 
@@ -88,8 +88,8 @@ class WanBlockStreamer:
                     unload_module_to_meta(module)
                     self._active.remove(index)
                     self._completed_blocks += 1
-                    if self._completed_blocks % 7 == 0 or index == len(self.model.blocks) - 1:
-                        trim_host_working_set()
+                    # Match lite_video: trim after every completed block.
+                    release_block_memory()
             return output
 
         self._hooks.append(block.register_forward_pre_hook(before))
