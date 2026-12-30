@@ -7,7 +7,11 @@ from typing import Any
 import torch
 from safetensors import safe_open
 
-from checkpoint_streaming import (\n    load_safetensors_module,\n    trim_host_working_set,\n    unload_module_to_meta,\n)
+from checkpoint_streaming import (
+    load_safetensors_module,
+    trim_host_working_set,
+    unload_module_to_meta,
+)
 
 
 class WanBlockStreamer:
@@ -33,7 +37,8 @@ class WanBlockStreamer:
         self._handle: Any = None
         self._hooks: list[Any] = []
         self._lock = RLock()
-        self._active: set[int] = set()\n        self._completed_blocks = 0
+        self._active: set[int] = set()
+        self._completed_blocks = 0
 
         if not hasattr(wan_model, "blocks"):
             raise TypeError("Expected a Wan transformer with a .blocks ModuleList.")
