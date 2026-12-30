@@ -118,3 +118,9 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - Added root module `checkpoint_streaming.py`: reads only the tensors belonging to one named module from a safetensors handle, transfers them to the requested device/dtype, assigns them into a meta-initialized module, and can release that module back to meta after use.
 - Added `tests/verify_block_weight_streaming.py`: constructs Wan and Flash skeletons on meta, stages Wan block 0 and Flash block 0 from the actual downloaded checkpoint files onto CUDA FP16, verifies the parameters reside on CUDA, releases them back to meta, and reports per-block/peak CUDA memory.
 - This is the next real-weight milestone. It does not yet perform a transformer forward pass or prove the full pipeline fits; successful execution will validate the storage/staging mechanism before integrating staging into the 30-block Wan forward loop and Flash execution.
+
+### 2026-12-30 — Automatic Wan block staging hooks
+- User successfully ran `tests/verify_block_weight_streaming.py` against the real downloaded checkpoints on GTX 1650.
+- Actual checkpoint staging results: Wan block 0 = 312.2 MiB; Flash block 0 = 5.6 MiB. Both were loaded to CUDA FP16, verified, and released back to meta. Peak allocations matched those sizes.
+- Added `wan_block_streaming.py`. `WanBlockStreamer` installs pre/post-forward hooks on every Wan transformer block. Each block's tensors are loaded from the open safetensors checkpoint immediately before its forward call and released back to meta immediately after. The hooks also cover the model's streaming precompute and normal block loops because both call the same ModuleList.
+- This is the block-staging mechanism, not yet a complete inference loader: Wan's non-block modules (patch embedding, conditioning embedder, LQ projection, output layers, prompt buffer) and the Flash model still need their own residency/loading plan. Do not describe this as full inference-ready.
