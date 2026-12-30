@@ -74,6 +74,14 @@ def main() -> None:
         f"Wan {stats['wan_non_block_bytes'] / 2**20:.1f} MiB; "
         f"Flash {stats['flash_non_block_bytes'] / 2**20:.1f} MiB."
     )
+    rope_buffers = (
+        flash.backbone.rope.temporal_inv_freq,
+        flash.backbone.rope.height_inv_freq,
+        flash.backbone.rope.width_inv_freq,
+    )
+    if any(buffer.device != DEVICE for buffer in rope_buffers):
+        raise RuntimeError("Flash RoPE frequency buffers are not on CUDA.")
+    print("PASS: Flash RoPE frequency buffers are materialized on CUDA.")
 
     torch.cuda.reset_peak_memory_stats(DEVICE)
     pipeline = WanVSRPipeline(
