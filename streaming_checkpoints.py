@@ -193,6 +193,10 @@ class FlashBlockStreamer(_BlockStreamer):
                         self._active.remove(_index)
                         self._completed_blocks += 1
                         release_block_memory()
+                        if self.progress_callback is not None:
+                            self.progress_callback(
+                                "Flash", _index, len(self.blocks)
+                            )
 
             setattr(block, method_name, staged_call)
 
