@@ -9,3 +9,4 @@ scikit-image
 requests
 imageio-ffmpeg
 lpips
+Flask>=3.0,<4
