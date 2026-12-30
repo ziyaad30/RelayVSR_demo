@@ -96,7 +96,10 @@ def start_job():
         fidelity = float(request.form.get("fidelity", "0.80"))
         strength = float(request.form.get("strength", "0.65"))
         background_strength = float(request.form.get("background_strength", "0.35"))
-        background_enhance = request.form.get("background_enhance") == "1"
+        output_resolution = request.form.get("output_resolution", "original")
+        if output_resolution not in {"original", "2x"}:
+            return jsonify(error="Choose either original resolution or 2× upscale."), 400
+        background_enhance = request.form.get("background_enhance") == "1" or output_resolution == "2x"
     except ValueError:
         return jsonify(error="One or more settings are invalid."), 400
     if frames < 0 or not 0 <= fidelity <= 1 or not 0 <= strength <= 1 or not 0 <= background_strength <= 1:
@@ -113,7 +116,8 @@ def start_job():
                        CODEFORMER_MAX_FRAMES=str(frames), CODEFORMER_FIDELITY=str(fidelity),
                        CODEFORMER_STRENGTH=str(strength),
                        CODEFORMER_BG_ENHANCE=("1" if background_enhance else "0"),
-                       CODEFORMER_BG_STRENGTH=str(background_strength))
+                       CODEFORMER_BG_STRENGTH=str(background_strength),
+                       CODEFORMER_OUTPUT_SCALE=("2" if output_resolution == "2x" else "1"))
             proc = subprocess.Popen([sys.executable, str(RUNNER)], cwd=ROOT, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                 encoding="utf-8", errors="replace")
