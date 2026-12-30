@@ -171,13 +171,13 @@ def load_streaming_checkpoints(
     if target.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is unavailable.")
 
-    with safe_open(str(wan_path), framework="pt", device="cpu") as handle:
+    with safe_open(str(wan_path), framework="pt", device=str(target)) as handle:
         metadata = handle.metadata() or {}
         if metadata.get("format") != "refvsr-wan-v1":
             raise ValueError("Expected a RelayVSR Wan checkpoint.")
         wan_config = json.loads(metadata["config"])
         prompt_shape = handle.get_slice("prompt_embeds").get_shape()
-    with safe_open(str(flash_path), framework="pt", device="cpu") as handle:
+    with safe_open(str(flash_path), framework="pt", device=str(target)) as handle:
         metadata = handle.metadata() or {}
         if metadata.get("format") != "refvsr-flash-v1":
             raise ValueError("Expected a RelayVSR Flash checkpoint.")
@@ -217,11 +217,11 @@ def load_streaming_checkpoints(
     wan.eval().requires_grad_(False)
     flash.eval().requires_grad_(False)
 
-    with safe_open(str(wan_path), framework="pt", device="cpu") as handle:
+    with safe_open(str(wan_path), framework="pt", device=str(target)) as handle:
         wan_non_block_bytes = load_safetensors_non_block_state(
             handle, wan, block_prefix="blocks", device=target, dtype=dtype,
         )
-    with safe_open(str(flash_path), framework="pt", device="cpu") as handle:
+    with safe_open(str(flash_path), framework="pt", device=str(target)) as handle:
         flash_non_block_bytes = load_safetensors_non_block_state(
             handle, flash, block_prefix="backbone.blocks", device=target, dtype=dtype,
         )
