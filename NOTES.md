@@ -124,3 +124,9 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - Actual checkpoint staging results: Wan block 0 = 312.2 MiB; Flash block 0 = 5.6 MiB. Both were loaded to CUDA FP16, verified, and released back to meta. Peak allocations matched those sizes.
 - Added `wan_block_streaming.py`. `WanBlockStreamer` installs pre/post-forward hooks on every Wan transformer block. Each block's tensors are loaded from the open safetensors checkpoint immediately before its forward call and released back to meta immediately after. The hooks also cover the model's streaming precompute and normal block loops because both call the same ModuleList.
 - Added `streaming_checkpoints.py`: constructs both models on meta, loads only non-block weights to CUDA FP16, leaves Wan and Flash transformer blocks on meta, and attaches forward hooks that stage/release one real checkpoint block per call. This is a checkpoint-residency loader milestone; no full forward pass has been run yet. Next validation: run `tests/verify_streaming_checkpoint_loader.py`.
+
+
+### 2026-12-30 — Full checkpoint-backed forward validation script
+- Added `tests/verify_streaming_checkpoint_forward.py`. It loads the actual Wan and Flash checkpoint non-block weights, runs Wan's real 30-block streaming conditioning precompute and one generated latent frame, primes Flash endpoint conditioning using that latent, then runs one real Flash restoration frame.
+- Every transformer block is staged from the real safetensors checkpoint by its forward hook and returned to meta after execution. The script checks latent/output shapes, finite values, and that all transformer blocks are released after each stage.
+- This is the first real model-forward milestone. It is a small 16×16 input smoke test, not a claim of practical full-resolution speed or video quality.
