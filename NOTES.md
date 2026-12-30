@@ -92,3 +92,9 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - User ran `verify_wan_streaming_stress.py`: 32 sequential frames passed; 28 cache rollovers; exactly 64/64 tokens retained; outputs and cached K/V remained finite; cache stayed bounded; peak allocated VRAM 9.4 MiB.
 - These results validate the synthetic tiny Wan streaming path, not full checkpoint inference.
 - Added `verify_flash_streaming_sdpa.py` to validate the separate Flash restoration network's endpoint conditioning, SDPA local attention, multi-frame decode, and bounded per-layer video KV cache. Awaiting user run.
+
+### 2026-12-30 — Flash SDPA streaming validation
+- User ran `verify_flash_streaming_sdpa.py`: six consecutive frames passed with endpoint conditioning and SDPA local attention across two layers; 64×64 output frames; each layer retained 32 tokens (two frames × 4×4 latent grid); peak allocated VRAM 9.8 MiB.
+- Corrected the cache test to count spatial tokens rather than treating the cache sequence dimension as a frame count.
+- Added `verify_flash_streaming_stress.py`: 32-frame Flash streaming stress test with two-frame KV window, per-frame finite-output/cache checks, bounded cache assertions, and final exact token count. Awaiting user run.
+- These are tiny synthetic-network tests; they do not establish full-checkpoint memory feasibility or visual restoration quality.
