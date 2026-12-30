@@ -205,38 +205,89 @@ def load_models():
         if alias not in np.__dict__:
             setattr(np, alias, replacement)
 
+    # On Windows, ONNX Runtime may not find the CUDA/cuDNN DLLs bundled
+    # with the installed PyTorch CUDA build. Add those directories before
+    # importing ONNX Runtime so CUDAExecutionProvider can initialize.
+    dll_handles = []
+    if os.name == "nt":
+        try:
+            import torch
+            torch_lib = Path(torch.__file__).resolve().parent / "lib"
+            dll_dirs = [torch_lib]
+            nvidia_root = torch_lib.parent / "nvidia"
+            if nvidia_root.is_dir():
+                dll_dirs.extend(path for path in nvidia_root.glob("*/bin") if path.is_dir())
+            for dll_dir in dll_dirs:
+                if dll_dir.is_dir():
+                    dll_handles.append(os.add_dll_directory(str(dll_dir)))
+                    os.environ["PATH"] = str(dll_dir) + os.pathsep + os.environ.get("PATH", "")
+            log(
+                "PyTorch CUDA: "
+                + str(torch.version.cuda)
+                + " | GPU available: "
+                + str(torch.cuda.is_available())
+            )
+        except Exception as exc:
+            log("Could not preload PyTorch CUDA DLL folders: " + str(exc)[:180])
+
     import onnxruntime as ort
+    if hasattr(ort, "preload_dlls"):
+        try:
+            ort.preload_dlls()
+        except Exception as exc:
+            log("ONNX Runtime DLL preload note: " + str(exc)[:160])
+
     import insightface
     from insightface.app import FaceAnalysis
 
     available = ort.get_available_providers()
-    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if "CUDAExecutionProvider" in available else ["CPUExecutionProvider"]
-    use_cuda = providers[0] == "CUDAExecutionProvider"
-    log("ONNX Runtime providers: " + ", ".join(available))
-    log("Preparing buffalo_l face analysis…")
-
-    def create(provider_list, cuda):
-        analysis = FaceAnalysis(
-            name="buffalo_l", root=str(INSIGHTFACE_ROOT),
-            providers=provider_list
+    log("ONNX Runtime " + getattr(ort, "__version__", "unknown") + " providers: " + ", ".join(available))
+    if "CUDAExecutionProvider" not in available:
+        raise RuntimeError(
+            "ONNX Runtime CUDAExecutionProvider is unavailable. The app will not silently use CPU. "
+            "Detected module: " + str(getattr(ort, "__file__", "unknown"))
+            + " | ORT version: " + str(getattr(ort, "__version__", "unknown"))
+            + " | Providers: " + ", ".join(available)
+            + ". Check that onnxruntime-gpu is installed in this Python environment, "
+              "that the CPU-only onnxruntime package is not shadowing it, and that its CUDA/cuDNN "
+              "DLL requirements match the installed CUDA libraries."
         )
-        analysis.prepare(ctx_id=0 if cuda else -1, det_size=(640, 640))
-        swapper = insightface.model_zoo.get_model(
-            str(SWAPPER_PATH), providers=provider_list
+
+    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    log("Preparing buffalo_l face analysis on CUDA…")
+
+    analysis = FaceAnalysis(
+        name="buffalo_l", root=str(INSIGHTFACE_ROOT),
+        providers=providers
+    )
+    analysis.prepare(ctx_id=0, det_size=(640, 640))
+    swapper = insightface.model_zoo.get_model(
+        str(SWAPPER_PATH), providers=providers
+    )
+
+    # Confirm CUDA is actually selected by every ONNX session, not merely
+    # present in ONNX Runtime's global provider list.
+    session_reports = []
+    for model_name, model in analysis.models.items():
+        session = getattr(model, "session", None)
+        if session is not None:
+            session_providers = session.get_providers()
+            session_reports.append((model_name, session_providers))
+            if not session_providers or session_providers[0] != "CUDAExecutionProvider":
+                raise RuntimeError(
+                    f"Face-analysis model {model_name} did not activate CUDA: {session_providers}"
+                )
+    swapper_providers = swapper.session.get_providers()
+    session_reports.append(("inswapper_128", swapper_providers))
+    if not swapper_providers or swapper_providers[0] != "CUDAExecutionProvider":
+        raise RuntimeError(
+            "inswapper_128 did not activate CUDA: " + str(swapper_providers)
         )
-        return analysis, swapper
 
-    try:
-        analysis, swapper = create(providers, use_cuda)
-    except Exception as exc:
-        if not use_cuda:
-            raise
-        log("CUDA provider could not initialize; retrying with CPU: " + str(exc)[:140])
-        analysis, swapper = create(["CPUExecutionProvider"], False)
-        use_cuda = False
-
-    log("Face models ready (" + ("CUDA" if use_cuda else "CPU") + ").")
-    return analysis, swapper, np, use_cuda
+    for model_name, session_providers in session_reports:
+        log(model_name + " providers: " + ", ".join(session_providers))
+    log("Face models ready (CUDA).")
+    return analysis, swapper, np, True
 
 
 def select_face(faces, choice: str):
