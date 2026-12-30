@@ -1,4 +1,4 @@
-"Portable Wan spatial attention using PyTorch SDPA only.
+"""Portable Wan spatial attention using PyTorch SDPA only.
 
 Matches RelayVSR's shifted, boundary-preserving spatial window and causal
 temporal window. No Triton import or dependency.
