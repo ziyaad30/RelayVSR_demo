@@ -8,6 +8,7 @@ The script creates .pre_sdpa backups and refuses unknown source layouts.
 from __future__ import annotations
 
 import argparse
+import ast
 import shutil
 from pathlib import Path
 
@@ -114,6 +115,14 @@ def main() -> None:
 
 """
     t = t[:function_start] + sdpa_dispatch + t[function_end:]
+
+    # Validate the complete transformed source before touching the checkout.
+    ast.parse(t, filename=str(transformer))
+    ast.parse(s, filename=str(source))
+    if "from torch.nn.attention.flex_attention" in t or "import triton" in s:
+        raise RuntimeError("Patch validation failed: a FlexAttention/Triton import remains.")
+    if "SDPA_PATCH_APPLIED" not in t or '("flex", "triton", "sdpa")' not in t:
+        raise RuntimeError("Patch validation failed: SDPA routing was not installed.")
 
     # Back up both files before writing anything.
     transformer_backup = transformer.with_suffix(transformer.suffix + ".pre_sdpa")
