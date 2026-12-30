@@ -171,8 +171,7 @@ def ensure_models() -> None:
                     target = MODEL_DIR / basename
                     with archive.open(info) as source, target.open("wb") as dest:
                         shutil.copyfileobj(source, dest)
-                    if target.stat().st_size > 1024:
-                    else:
+                    if target.stat().st_size <= 1024:
                         target.unlink(missing_ok=True)
         except zipfile.BadZipFile as exc:
             buffalo_zip.unlink(missing_ok=True)
