@@ -118,6 +118,9 @@ def ensure_dependencies() -> None:
         "easydict": "easydict",
         "cython": "Cython",
         "albumentations": "albumentations",
+        "requests": "requests",
+        "PIL": "Pillow",
+        "matplotlib": "matplotlib",
     }
     if shutil.which("ffmpeg") is None:
         required["imageio_ffmpeg"] = "imageio-ffmpeg"
@@ -152,7 +155,8 @@ def ensure_dependencies() -> None:
         log("Installing InsightFace 0.7.3 (without changing PyTorch)...")
         subprocess.check_call([
             sys.executable, "-m", "pip", "install",
-            "--disable-pip-version-check", "insightface==0.7.3"
+            "--disable-pip-version-check", "--no-deps", "--no-build-isolation",
+            "insightface==0.7.3"
         ])
 
 
