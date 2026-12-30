@@ -20,21 +20,39 @@ Flash is required for the intended RelayVSR pipeline; do not silently replace it
 - GPU: NVIDIA GeForce GTX 1650, 4 GB VRAM (Turing / SM75).
 - System RAM: 16 GB.
 - OS: Windows 11.
-- Existing environment previously reported: Python 3.12.16, PyTorch 2.6.0+cu124, CUDA 12.4.
+- Existing environment: Python 3.12.16, PyTorch 2.6.0+cu124, CUDA 12.4.
+- Preflight result (2026-12-30): CUDA available; GPU free VRAM 3,297 / 4,096 MB; available system RAM only 2.1 GB at test time.
+- Preflight packages: safetensors, einops, av, PIL and numpy available; diffusers and accelerate missing; Triton missing.
 
-The upstream project targets a newer PyTorch/CUDA stack and Linux. Windows compatibility and dependency compatibility must be verified rather than assumed.
+The upstream project targets PyTorch >=2.10,<2.11 and its uv environment is Linux-only. Do not assume the user's PyTorch 2.6 Windows environment is compatible. Do not upgrade the existing ComfyUI environment blindly.
 
 The Wan weights are approximately 10.1 GB, while Flash weights are approximately 128 MB. Full GPU residency is impossible on a 4 GB card. Investigate CPU/model-block offload, FP16 compatibility, reduced windows, attention/KV-cache memory, and spatial tiling. System RAM is also limited, so measure actual memory use.
+
+## Triton decision
+- User explicitly wants to avoid Triton during initial implementation/testing because it caused issues previously.
+- Do not install or import Triton in the initial Windows path.
+- Upstream Flash local attention supports a portable PyTorch SDPA backend; select it explicitly rather than allowing the CUDA auto path to import Triton.
+- Upstream Wan spatial attention imports Triton unconditionally and its CUDA implementation is Triton-only. A genuine non-Triton PyTorch attention replacement is required before the upstream Wan model can run in this environment.
+- Revisit Triton only after the complete non-Triton pipeline has been implemented and tested, if still necessary.
 
 ## Progress
 
 ### 2026-12-30 — Initial setup
 - Confirmed repository access and push permission.
 - Confirmed repository was empty apart from a placeholder README.
-- Added `RULES.md` with the required test-and-continue rule.
-- Added this `NOTES.md` project log.
+- Added RULES.md with the required test-and-continue rule.
+- Added this NOTES.md project log.
 - Confirmed Flash remains part of the intended architecture.
 - No model inference has been run yet.
+
+### 2026-12-30 — Preflight and upstream compatibility review
+- User ran `preflight.py` successfully.
+- Confirmed Windows 11, Python 3.12.16, PyTorch 2.6.0+cu124, CUDA 12.4, GTX 1650 SM75.
+- Available system RAM was only 2.1 GB; do not begin large checkpoint loading until memory headroom is improved.
+- Confirmed upstream requires PyTorch >=2.10,<2.11 and declares a Linux-only uv environment.
+- Confirmed Wan spatial attention imports Triton directly; Flash local attention has an SDPA fallback.
+- Decision: first implementation must remove Triton from the Windows path and use a PyTorch Wan attention fallback. Triton remains deferred.
+- No model weights have been loaded and no inference has been attempted.
 
 ## Test log
 Record each test with:
