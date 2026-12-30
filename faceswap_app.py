@@ -259,8 +259,12 @@ def load_models():
     providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
     log("Preparing buffalo_l face analysis on CUDA…")
 
+    # Face swapping only needs detection and recognition. Loading the
+    # optional landmark_3d_68 and genderage models is unnecessary and can
+    # cause an avoidable CPU-only session on some ONNX Runtime builds.
     analysis = FaceAnalysis(
         name="buffalo_l", root=str(INSIGHTFACE_ROOT),
+        allowed_modules=["detection", "recognition"],
         providers=providers
     )
     analysis.prepare(ctx_id=0, det_size=(640, 640))
@@ -271,15 +275,26 @@ def load_models():
     # Confirm CUDA is actually selected by every ONNX session, not merely
     # present in ONNX Runtime's global provider list.
     session_reports = []
+    required_analysis_models = {"detection", "recognition"}
+    loaded_analysis_models = set(analysis.models.keys())
+    missing_analysis_models = required_analysis_models - loaded_analysis_models
+    if missing_analysis_models:
+        raise RuntimeError(
+            "InsightFace did not load required face-swap models: "
+            + ", ".join(sorted(missing_analysis_models))
+            + ". Loaded models: " + ", ".join(sorted(loaded_analysis_models))
+        )
+
     for model_name, model in analysis.models.items():
         session = getattr(model, "session", None)
-        if session is not None:
-            session_providers = session.get_providers()
-            session_reports.append((model_name, session_providers))
-            if not session_providers or session_providers[0] != "CUDAExecutionProvider":
-                raise RuntimeError(
-                    f"Face-analysis model {model_name} did not activate CUDA: {session_providers}"
-                )
+        if session is None:
+            raise RuntimeError(f"Face-analysis model {model_name} has no ONNX session.")
+        session_providers = session.get_providers()
+        session_reports.append((model_name, session_providers))
+        if not session_providers or session_providers[0] != "CUDAExecutionProvider":
+            raise RuntimeError(
+                f"Required face-analysis model {model_name} did not activate CUDA: {session_providers}"
+            )
     swapper_providers = swapper.session.get_providers()
     session_reports.append(("inswapper_128", swapper_providers))
     if not swapper_providers or swapper_providers[0] != "CUDAExecutionProvider":
