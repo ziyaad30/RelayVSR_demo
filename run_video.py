@@ -157,6 +157,7 @@ def enhance_frame_details(frame: np.ndarray, strength: float) -> np.ndarray:
     merged = cv2.merge((sharpened, a_channel, b_channel))
     return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
 
+
 def create_audio_muxer(silent_video: Path, original: Path, final: Path) -> None:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
@@ -303,7 +304,7 @@ def main() -> None:
                             restored, RESTORE_STRENGTH, 0.0,
                         )
                     else:
-                        frame_out = original
+                        frame_out = working_frame
                 else:
                     no_face_frames += 1
                     frame_out = working_frame
