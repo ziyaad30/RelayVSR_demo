@@ -1,0 +1,10 @@
+# Non-PyTorch dependencies for the CodeFormer video runner.
+# Keep the existing torch and torchvision installation unchanged.
+addict
+lmdb
+PyYAML
+yapf
+scipy
+scikit-image
+requests
+imageio-ffmpeg
