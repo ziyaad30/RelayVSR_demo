@@ -142,7 +142,70 @@ class _BlockStreamer:
 
 
 class FlashBlockStreamer(_BlockStreamer):
+    """Stream Flash blocks around its direct method calls.
+
+    The Flash backbone calls block.prime_condition() and block.forward_video()
+    directly rather than invoking block(...). PyTorch module forward hooks
+    therefore do not run for these operations.
+    """
+
+    def _attach(self, index: int, block: torch.nn.Module) -> None:
+        prefix = f"{self.block_prefix}.{index}"
+        restorers = getattr(self, "_method_restorers", None)
+        if restorers is None:
+            self._method_restorers = []
+            restorers = self._method_restorers
+
+        for method_name in ("prime_condition", "forward_video"):
+            original = getattr(block, method_name)
+
+            def staged_call(
+                *args: Any,
+                _index: int = index,
+                _block: torch.nn.Module = block,
+                _prefix: str = prefix,
+                _original: Any = original,
+                **kwargs: Any,
+            ) -> Any:
+                if _index in self._active:
+                    raise RuntimeError(f"Flash block {_index} was entered recursively.")
+                load_safetensors_module(
+                    self._handle,
+                    _block,
+                    checkpoint_prefix=_prefix,
+                    device=self.device,
+                    dtype=self.dtype,
+                )
+                self._active.add(_index)
+                try:
+                    return _original(*args, **kwargs)
+                finally:
+                    if _index in self._active:
+                        unload_module_to_meta(_block)
+                        self._active.remove(_index)
+                        self._completed_blocks += 1
+                        release_block_memory()
+
+            setattr(block, method_name, staged_call)
+
+            def restore(
+                _block: torch.nn.Module = block,
+                _name: str = method_name,
+                _original: Any = original,
+            ) -> None:
+                setattr(_block, _name, _original)
+
+            restorers.append(restore)
+
+    def close(self) -> None:
+        super().close()
+        for restore in getattr(self, "_method_restorers", []):
+            restore()
+        if hasattr(self, "_method_restorers"):
+            self._method_restorers.clear()
+
     def __init__(self, flash_model, checkpoint_path, *, device="cuda", dtype=torch.float16):
+        self._method_restorers = []
         super().__init__(
             flash_model, flash_model.backbone.blocks, checkpoint_path,
             block_prefix="backbone.blocks", format_name="refvsr-flash-v1",
