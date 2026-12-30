@@ -98,3 +98,9 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - Corrected the cache test to count spatial tokens rather than treating the cache sequence dimension as a frame count.
 - Added `verify_flash_streaming_stress.py`: 32-frame Flash streaming stress test with two-frame KV window, per-frame finite-output/cache checks, bounded cache assertions, and final exact token count. Awaiting user run.
 - These are tiny synthetic-network tests; they do not establish full-checkpoint memory feasibility or visual restoration quality.
+
+### 2026-12-30 — Flash stress-test accounting and checkpoint audit
+- User ran the original 32-frame Flash stress test successfully: output shape 64×64, finite outputs and caches, bounded 32-token cache, peak allocated VRAM 9.7 MiB.
+- Corrected the rollover metric: the implementation trims the previous cache before appending the current frame, so cache length remains at the fixed limit after it fills. The revised test checks the exact expected token count after every frame and counts rollover frames after the window fills.
+- Added `audit_relayvsr_checkpoints.py`. It reads only safetensors headers and JSON metadata for Wan and Flash; it does not materialize tensor payloads or load model weights. It validates the expected RelayVSR checkpoint formats and Flash endpoint/temporal/upscale settings.
+- Upstream `load_checkpoints()` currently uses `load_file(..., device="cpu")` for both complete checkpoints before moving both models to CUDA. That is not an acceptable assumption for this 16 GB RAM / 4 GB VRAM target; checkpoint header audit comes first, followed by a deliberate low-memory loading design.
