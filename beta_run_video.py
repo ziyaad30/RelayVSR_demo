@@ -34,6 +34,11 @@ RESTORE_STRENGTH = float(os.environ.get("CODEFORMER_STRENGTH", "0.65"))
 MAX_FRAMES = int(os.environ.get("CODEFORMER_MAX_FRAMES", "0"))
 BACKGROUND_ENHANCE = os.environ.get("CODEFORMER_BG_ENHANCE", "0") == "1"
 BACKGROUND_STRENGTH = float(os.environ.get("CODEFORMER_BG_STRENGTH", "0.35"))
+OUTPUT_SCALE = int(os.environ.get("CODEFORMER_OUTPUT_SCALE", "1"))
+if OUTPUT_SCALE not in (1, 2):
+    raise ValueError("CODEFORMER_OUTPUT_SCALE must be 1 or 2.")
+# A 2× output necessarily requires Real-ESRGAN, even if the enhancement toggle is off.
+BACKGROUND_ENHANCE = BACKGROUND_ENHANCE or OUTPUT_SCALE == 2
 
 # Mobile RetinaFace is lighter than the ResNet50 detector.
 DETECTION_MODEL = "retinaface_mobile0.25"
@@ -188,8 +193,9 @@ def build_realesrgan(device: torch.device):
 
 
 def enhance_realesrgan_frame(frame: np.ndarray, model, device: torch.device,
-                             blend: float, tile: int = 128, tile_pad: int = 10) -> np.ndarray:
-    """Run tiled Real-ESRGAN x2, then return the original frame dimensions."""
+                             blend: float, output_scale: int = 1,
+                             tile: int = 128, tile_pad: int = 10) -> np.ndarray:
+    """Run tiled Real-ESRGAN x2; retain 2× or downsample to source dimensions."""
     if blend <= 0:
         return frame
     height, width = frame.shape[:2]
@@ -222,10 +228,13 @@ def enhance_realesrgan_frame(frame: np.ndarray, model, device: torch.device,
 
     output = output.clamp_(0, 1)[0].permute(1, 2, 0).mul_(255).byte().cpu().numpy()
     enhanced = cv2.cvtColor(output, cv2.COLOR_RGB2BGR)
-    # This beta workflow is restoration, not video upscaling: preserve source dimensions.
-    enhanced = cv2.resize(enhanced, (width, height), interpolation=cv2.INTER_AREA)
     del tensor, output
-    return cv2.addWeighted(frame, 1.0 - blend, enhanced, blend, 0.0)
+    if output_scale == 1:
+        enhanced = cv2.resize(enhanced, (width, height), interpolation=cv2.INTER_AREA)
+        base = frame
+    else:
+        base = cv2.resize(frame, (width * 2, height * 2), interpolation=cv2.INTER_CUBIC)
+    return cv2.addWeighted(base, 1.0 - blend, enhanced, blend, 0.0)
 
 
 def create_audio_muxer(silent_video: Path, original: Path, final: Path) -> None:
@@ -282,6 +291,7 @@ def main() -> None:
     print(f"Output: {OUTPUT_VIDEO}")
     print(f"CodeFormer fidelity: {FIDELITY_WEIGHT:.2f}; blend: {RESTORE_STRENGTH:.2f}")
     print("Real-ESRGAN background enhancement: " + ("ON" if BACKGROUND_ENHANCE else "OFF") + f"; blend: {BACKGROUND_STRENGTH:.2f}")
+    print(f"Output resolution: {OUTPUT_SCALE}x ({'upscaled' if OUTPUT_SCALE == 2 else 'source dimensions'})")
     print("Loading Real-ESRGAN x2plus and CodeFormer (both FP32)...", flush=True)
 
     realesrgan = build_realesrgan(device) if BACKGROUND_ENHANCE else None
@@ -323,8 +333,10 @@ def main() -> None:
     limit = frame_count if MAX_FRAMES == 0 else min(frame_count, MAX_FRAMES)
     OUTPUT_VIDEO.parent.mkdir(parents=True, exist_ok=True)
     silent_video = OUTPUT_VIDEO.with_name(OUTPUT_VIDEO.stem + ".silent.mp4")
+    output_width, output_height = width * OUTPUT_SCALE, height * OUTPUT_SCALE
     writer = cv2.VideoWriter(
-        str(silent_video), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height)
+        str(silent_video), cv2.VideoWriter_fourcc(*"mp4v"), fps,
+        (output_width, output_height)
     )
     if not writer.isOpened():
         capture.release()
@@ -342,7 +354,7 @@ def main() -> None:
 
                 original = frame.copy()
                 working_frame = enhance_realesrgan_frame(
-                    original, realesrgan, device, BACKGROUND_STRENGTH
+                    original, realesrgan, device, BACKGROUND_STRENGTH, OUTPUT_SCALE
                 ) if BACKGROUND_ENHANCE else original
                 face_helper.clean_all()
                 face_helper.read_image(working_frame)
@@ -375,7 +387,8 @@ def main() -> None:
                     if restored is not None:
                         if restored.shape[:2] != working_frame.shape[:2]:
                             restored = cv2.resize(
-                                restored, (width, height), interpolation=cv2.INTER_LANCZOS4
+                                restored, (output_width, output_height),
+                                interpolation=cv2.INTER_LANCZOS4
                             )
                         frame_out = cv2.addWeighted(
                             working_frame, 1.0 - RESTORE_STRENGTH,
