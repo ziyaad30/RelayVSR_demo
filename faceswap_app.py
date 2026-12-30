@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import importlib.metadata
 import os
 import shutil
 import subprocess
@@ -117,8 +118,9 @@ def ensure_dependencies() -> None:
         "easydict": "easydict",
         "cython": "Cython",
         "albumentations": "albumentations",
-        "onnxruntime": "onnxruntime-gpu==1.20.1",
     }
+    if shutil.which("ffmpeg") is None:
+        required["imageio_ffmpeg"] = "imageio-ffmpeg"
     missing = [package for module, package in required.items()
                if importlib.util.find_spec(module) is None]
     if missing:
@@ -126,6 +128,24 @@ def ensure_dependencies() -> None:
         subprocess.check_call([
             sys.executable, "-m", "pip", "install",
             "--disable-pip-version-check", *missing
+        ])
+
+    # Prefer the CUDA-enabled ONNX Runtime build. Do not touch or upgrade PyTorch.
+    try:
+        importlib.metadata.version("onnxruntime-gpu")
+    except importlib.metadata.PackageNotFoundError:
+        try:
+            importlib.metadata.version("onnxruntime")
+        except importlib.metadata.PackageNotFoundError:
+            pass
+        else:
+            log("Replacing CPU-only ONNX Runtime with its CUDA build…")
+            subprocess.run([
+                sys.executable, "-m", "pip", "uninstall", "-y", "onnxruntime"
+            ], check=True, stdout=subprocess.DEVNULL)
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install",
+            "--disable-pip-version-check", "onnxruntime-gpu==1.20.1"
         ])
 
     if importlib.util.find_spec("insightface") is None:
