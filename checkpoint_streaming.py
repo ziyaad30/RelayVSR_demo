@@ -2,22 +2,37 @@ from __future__ import annotations
 
 import ctypes
 import gc
+from ctypes import wintypes
 from typing import Any
 
 import torch
-from safetensors import safe_open
 
 
-def trim_host_working_set() -> None:
-    """Return reclaimable Python/PyTorch pages to Windows between block groups."""
+def trim_working_set() -> bool:
+    """Trim this process working set using the same Win32 API as lite_video."""
+    if not hasattr(ctypes, "WinDLL"):
+        return False
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
+    psapi.EmptyWorkingSet.restype = wintypes.BOOL
+
+    if not psapi.EmptyWorkingSet(kernel32.GetCurrentProcess()):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return True
+
+
+def release_block_memory() -> None:
+    """Release Python references, CUDA cache and reclaimable Windows pages."""
     gc.collect()
-    if not hasattr(ctypes, "windll"):
-        return
-    try:
-        process = ctypes.windll.kernel32.GetCurrentProcess()
-        ctypes.windll.psapi.EmptyWorkingSet(process)
-    except (AttributeError, OSError):
-        pass
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        torch.cuda.empty_cache()
+        torch.cuda.synchronize()
+    if hasattr(ctypes, "WinDLL") and not trim_working_set():
+        raise RuntimeError("Windows working-set trim failed.")
 
 
 def load_safetensors_module(
