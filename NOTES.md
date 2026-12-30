@@ -53,6 +53,9 @@ The Wan weights are approximately 10.1 GB, while Flash weights are approximately
 - Confirmed Wan spatial attention imports Triton directly; Flash local attention has an SDPA fallback.
 - Decision: first implementation must remove Triton from the Windows path and use a PyTorch Wan attention fallback. Triton remains deferred.
 - No model weights have been loaded and no inference has been attempted.
+- User ran `backend_probe.py`: all 5/5 CUDA tests passed (FP16 matmul, Conv2d, Conv3d, SDPA and RMSNorm); 3,261 MB VRAM free after probe.
+- Added `wan_sdpa.py`, a chunked PyTorch SDPA replacement for Wan's shifted local spatial/causal temporal attention, without Triton imports.
+- Added `wan_sdpa_probe.py` to compare the replacement numerically against a straightforward reference implementation. Awaiting user test.
 
 ## Test log
 Record each test with:
