@@ -1,6 +1,10 @@
 from __future__ import annotations
-import os, re, subprocess, sys, threading, time, uuid
+import importlib.util, os, re, subprocess, sys, threading, time, uuid
 from pathlib import Path
+
+if importlib.util.find_spec('flask') is None:
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check', 'Flask>=3.0,<4'])
+
 from flask import Flask, jsonify, render_template, request, send_file
 from werkzeug.utils import secure_filename
 
