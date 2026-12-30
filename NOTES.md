@@ -66,3 +66,11 @@ Record each test with:
 - Next action.
 
 Only mark a test as passed when the user reports success or a verifiable test result confirms it.
+
+
+### 2026-12-30 — Low-memory strategy and Comfy-Org checkpoint review
+- Reviewed the user's measured low-VRAM work in `ziyaad30/lite_video/dev_notes.md`. Adopt the independently implemented Windows working-set policy for long block traversals: call `psapi.EmptyWorkingSet` and `gc.collect()` every 7 completed blocks, plus unconditionally at the final block boundary. This reclaims reclaimable resident pages; it does not guarantee committed host memory is released. Keep CUDA cache cleanup at stage boundaries, not every block. Retain readers/indexes across the run.
+- The user's earlier corrected 48-block diagnostic passed: 48/48 blocks staged/released, peak allocated CUDA 1,546,783,744 bytes, minimum free VRAM 1,909,194,752 bytes, with seven working-set trims. This proves the block weight staging/release lifecycle in that separate project, not RelayVSR forward execution.
+- Reviewed `Comfy-Org/RelayVSR`: it is a ComfyUI repack, not simply a smaller copy of `kopper/RelayVSR/wan.safetensors`. It offers `relayvsr_x4_int8_convrot.safetensors` and `relayvsr_x2_lightx2v_int8_convrot.safetensors`, paired with separate FP32 Flash VAE files. The published x2 diffusion file is about 5.16 GB; its paired VAE is about 121.8 MB. The x2 model is identified as a LightX2V variant. The original kopper checkpoint remains 10.1 GB Wan plus 128 MB Flash.
+- Important compatibility caveat: Comfy's INT8-ConvRot files are ComfyUI-specific quantized checkpoints, not drop-in replacements for the upstream `wan.safetensors` loader. Their smaller disk size does not prove smaller execution RAM/VRAM. Kernel/backend and GTX 1650 (SM75) compatibility must be established before considering them; do not assume native ComfyUI INT8 kernels or Triton are available in this Windows environment.
+- Fixed `wan_sdpa_probe.py` reference output layout: removed an erroneous final transpose. Awaiting user rerun; no pass claimed.
