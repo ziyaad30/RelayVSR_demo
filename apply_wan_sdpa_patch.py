@@ -95,16 +95,25 @@ def main() -> None:
     )
     t = replace_once(t, anchor, guard + anchor, "SDPA no-Flex fallback guard")
 
-    # Keep the existing processor dispatch, but fail explicitly if a Flex mask
-    # somehow reaches the SDPA-only installation.
-    old_dispatch = '    if isinstance(block_mask, SpatialAttentionSpec):\n'
-    new_dispatch = (
-        '    if isinstance(block_mask, SpatialAttentionSpec):\n'
-        '        return spatial_attention(query.to(value.dtype), key.to(value.dtype), value, block_mask)\n'
-        '    raise RuntimeError("SDPA-only RelayVSR patch received a Flex BlockMask; check model configuration.")\n\n'
-        '    if False:  # Original FlexAttention implementation retained below for source traceability.\n'
-    )
-    t = replace_once(t, old_dispatch, new_dispatch, "SpatialAttentionSpec dispatch")
+    # Replace the Flex dispatcher and its compiled-kernel helpers with SDPA only.
+    function_start = t.index("def _run_flex_attention(")
+    function_end = t.index("def _validate_attention_config(", function_start)
+    sdpa_dispatch = """def _run_flex_attention(
+    query: torch.Tensor,
+    key: torch.Tensor,
+    value: torch.Tensor,
+    attention_mask: torch.Tensor | None,
+    block_mask: object | SpatialAttentionSpec | None,
+) -> torch.Tensor:
+    if attention_mask is not None:
+        raise ValueError("SDPA spatial attention does not accept a separate attention_mask.")
+    if not isinstance(block_mask, SpatialAttentionSpec):
+        raise RuntimeError("SDPA-only RelayVSR patch received a Flex BlockMask.")
+    return spatial_attention(query.to(value.dtype), key.to(value.dtype), value, block_mask)
+
+
+"""
+    t = t[:function_start] + sdpa_dispatch + t[function_end:]
 
     # Back up both files before writing anything.
     transformer_backup = transformer.with_suffix(transformer.suffix + ".pre_sdpa")
