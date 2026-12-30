@@ -11,7 +11,7 @@ from pathlib import Path
 
 from safetensors import safe_open
 
-RELAYVSR_REPO = Path(r"C:\\Users\\User\\Desktop\\tests\\RelayVSR")
+RELAYVSR_REPO = Path(r"C:\Users\User\Desktop\tests\RelayVSR")
 WEIGHTS_DIR = RELAYVSR_REPO / "weights"
 
 CHECKPOINTS = (
