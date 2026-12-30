@@ -112,6 +112,9 @@ class _BlockStreamer:
             if index in self._active:
                 unload_module_to_meta(module)
                 self._active.remove(index)
+                self._completed_blocks += 1
+                if self._completed_blocks % 7 == 0 or index == len(self.blocks) - 1:
+                    trim_host_working_set()
             return output
 
         self._hooks.append(block.register_forward_pre_hook(before))
@@ -202,6 +205,14 @@ def load_streaming_checkpoints(
         wan.lq_proj = wan.build_lq_proj()
         wan.register_buffer("prompt_embeds", torch.empty(prompt_shape))
         flash = FlashVSRConditionNet.from_variant(variant, **flash_config)
+
+    # RoPE frequencies are non-persistent buffers, absent from the checkpoint.
+    # Rebuild them after creating the model skeleton on meta.
+    wan.rope = WanRotaryPosEmbed(
+        int(wan.config.attention_head_dim),
+        tuple(int(value) for value in wan.config.patch_size),
+        int(wan.config.rope_max_seq_len),
+    ).to(device=target)
 
     wan.eval().requires_grad_(False)
     flash.eval().requires_grad_(False)
