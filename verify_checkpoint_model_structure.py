@@ -60,6 +60,9 @@ def main() -> None:
         if not path.is_file():
             raise FileNotFoundError(f"Checkpoint not found: {path}")
 
+    if str(RELAYVSR_ROOT) not in sys.path:
+        sys.path.insert(0, str(RELAYVSR_ROOT))
+
     from refvsr_inference.models.flash.model import FlashVSRConditionNet
     from refvsr_inference.models.wan.transformer import WanTransformer3DModel
 
