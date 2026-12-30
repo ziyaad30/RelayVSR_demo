@@ -87,6 +87,9 @@ class WanBlockStreamer:
                 if index in self._active:
                     unload_module_to_meta(module)
                     self._active.remove(index)
+                    self._completed_blocks += 1
+                    if self._completed_blocks % 7 == 0 or index == len(self.model.blocks) - 1:
+                        trim_host_working_set()
             return output
 
         self._hooks.append(block.register_forward_pre_hook(before))
