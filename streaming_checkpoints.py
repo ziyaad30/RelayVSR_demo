@@ -73,6 +73,8 @@ class _BlockStreamer:
         format_name: str,
         device: torch.device | str,
         dtype: torch.dtype,
+        progress_callback=None,
+        progress_name: str = "Flash",
     ) -> None:
         self.model = model
         self.blocks = blocks
@@ -80,6 +82,8 @@ class _BlockStreamer:
         self.block_prefix = block_prefix.rstrip(".")
         self.device = torch.device(device)
         self.dtype = dtype
+        self.progress_callback = progress_callback
+        self.progress_name = progress_name
         self._handle: Any = safe_open(str(self.path), framework="pt", device=str(self.device))
         self._handle.__enter__()
         self._hooks: list[Any] = []
@@ -115,6 +119,10 @@ class _BlockStreamer:
                 self._completed_blocks += 1
                 # Match lite_video: trim after every completed block.
                 release_block_memory()
+                if self.progress_callback is not None:
+                    self.progress_callback(
+                        self.progress_name, index, len(self.blocks)
+                    )
             return output
 
         self._hooks.append(block.register_forward_pre_hook(before))
@@ -204,12 +212,16 @@ class FlashBlockStreamer(_BlockStreamer):
         if hasattr(self, "_method_restorers"):
             self._method_restorers.clear()
 
-    def __init__(self, flash_model, checkpoint_path, *, device="cuda", dtype=torch.float16):
+    def __init__(
+        self, flash_model, checkpoint_path, *, device="cuda",
+        dtype=torch.float16, progress_callback=None,
+    ):
         self._method_restorers = []
         super().__init__(
             flash_model, flash_model.backbone.blocks, checkpoint_path,
             block_prefix="backbone.blocks", format_name="refvsr-flash-v1",
-            device=device, dtype=dtype,
+            device=device, dtype=dtype, progress_callback=progress_callback,
+            progress_name="Flash",
         )
 
 
@@ -220,6 +232,7 @@ def load_streaming_checkpoints(
     *,
     device: torch.device | str = "cuda",
     dtype: torch.dtype = torch.float16,
+    progress_callback=None,
 ):
     """Create meta skeletons and load only non-block weights onto the target device.
 
@@ -302,9 +315,11 @@ def load_streaming_checkpoints(
         from wan_block_streaming import WanBlockStreamer
         wan_streamer = WanBlockStreamer(
             wan, wan_path, device=target, dtype=dtype,
+            progress_callback=progress_callback,
         )
         flash_streamer = FlashBlockStreamer(
             flash, flash_path, device=target, dtype=dtype,
+            progress_callback=progress_callback,
         )
     except Exception:
         if wan_streamer is not None:
