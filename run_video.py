@@ -109,12 +109,30 @@ def main() -> None:
     _report_memory("before loading")
 
     print("Loading real Wan + Flash checkpoints with per-block streaming...")
-    wan, flash, wan_streamer, flash_streamer, stats = load_streaming_checkpoints(
-        WAN_CHECKPOINT,
-        FLASH_CHECKPOINT,
-        device=device,
-        dtype=DTYPE,
+    block_progress = tqdm(
+        total=None,
+        desc="Checkpoint blocks",
+        unit="block",
+        dynamic_ncols=True,
+        position=0,
     )
+
+    def report_block(model_name: str, index: int, total: int) -> None:
+        block_progress.update(1)
+        block_progress.set_postfix(model=model_name, block=f"{index + 1}/{total}")
+
+    wan_streamer = flash_streamer = None
+    try:
+        wan, flash, wan_streamer, flash_streamer, stats = load_streaming_checkpoints(
+            WAN_CHECKPOINT,
+            FLASH_CHECKPOINT,
+            device=device,
+            dtype=DTYPE,
+            progress_callback=report_block,
+        )
+    except Exception:
+        block_progress.close()
+        raise
     print(
         "Non-block weights resident on GPU: "
         f"Wan {stats['wan_non_block_bytes'] / 2**20:.1f} MiB; "
@@ -201,6 +219,7 @@ def main() -> None:
         packets.close()
         wan_streamer.close()
         flash_streamer.close()
+        block_progress.close()
 
 
 if __name__ == "__main__":
