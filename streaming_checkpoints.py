@@ -7,7 +7,11 @@ from typing import Any
 import torch
 from safetensors import safe_open
 
-from checkpoint_streaming import (\n    load_safetensors_module,\n    trim_host_working_set,\n    unload_module_to_meta,\n)
+from checkpoint_streaming import (
+    load_safetensors_module,
+    trim_host_working_set,
+    unload_module_to_meta,
+)
 
 
 def load_safetensors_non_block_state(
@@ -79,7 +83,8 @@ class _BlockStreamer:
         self._handle: Any = safe_open(str(self.path), framework="pt", device="cpu")
         self._handle.__enter__()
         self._hooks: list[Any] = []
-        self._active: set[int] = set()\n        self._completed_blocks = 0
+        self._active: set[int] = set()
+        self._completed_blocks = 0
         metadata = self._handle.metadata() or {}
         if metadata.get("format") != format_name:
             self.close()
@@ -187,7 +192,10 @@ def load_streaming_checkpoints(
     variant = flash_config.pop("variant", "S")
 
     from refvsr_inference.models.flash.model import FlashVSRConditionNet
-    from refvsr_inference.models.wan.transformer import (\n        WanRotaryPosEmbed,\n        WanTransformer3DModel,\n    )
+    from refvsr_inference.models.wan.transformer import (
+        WanRotaryPosEmbed,
+        WanTransformer3DModel,
+    )
 
     with torch.device("meta"):
         wan = WanTransformer3DModel.from_config(wan_config)
