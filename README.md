@@ -4,11 +4,10 @@ A Flask web interface for restoring faces in LTX 2.3 talking videos with the off
 
 ## Start
 
-1. Keep the existing PyTorch/CUDA environment; do not reinstall or upgrade torch.
-2. Install the web dependency once with: python -m pip install -r requirements-web.txt
-3. Open app.py in PyCharm and run it.
-4. Open http://127.0.0.1:7860 in your browser.
-5. Upload a video, adjust fidelity/blend, and start restoration.
+1. Open app.py in PyCharm and run it with the existing comfyui Python environment.
+2. On first launch, app.py installs Flask if it is missing. It does not reinstall or upgrade PyTorch.
+3. Open http://127.0.0.1:7860 in your browser.
+4. Upload a video, adjust fidelity/blend, and start restoration.
 
 HTML is in templates/index.html. CSS and browser JavaScript are in static/css/style.css and static/js/app.js.
 
