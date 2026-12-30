@@ -21,7 +21,7 @@ from tqdm import tqdm
 # ---------------------------------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-INPUT_VIDEO = Path(r"C:\Users\User\Desktop\tests\lite_video\outputs\video_1212532685.mp4")
+INPUT_VIDEO = Path(r"C:\Users\User\Desktop\tests\lite_video\outputs\video.mp4")
 OUTPUT_VIDEO = PROJECT_ROOT / "outputs" / "codeformer_restored.mp4"
 
 # CodeFormer controls:
