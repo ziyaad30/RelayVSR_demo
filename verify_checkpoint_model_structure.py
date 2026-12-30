@@ -87,6 +87,9 @@ def main() -> None:
             for key in handle.keys()
         }
 
+    # Check the patched non-Triton route, not the checkpoint's Triton default.
+    wan_config["spatial_attention_backend"] = "sdpa"
+    flash_config.setdefault("spatial_attention", {})["backend"] = "sdpa"
     variant = flash_config.pop("variant", "S")
 
     print("Constructing both models on the meta device; no checkpoint tensors are loaded.")
