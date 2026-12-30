@@ -76,7 +76,7 @@ def main() -> None:
     if any(p.device.type != "cuda" for p in flash.backbone.blocks[0].parameters()):
         raise RuntimeError("Flash block parameters were not staged onto CUDA.")
     unload_module_to_meta(flash.backbone.blocks[0])
-    if any(p.device.type != "meta" for p in flash.blocks[0].parameters()):
+    if any(p.device.type != "meta" for p in flash.backbone.blocks[0].parameters()):
         raise RuntimeError("Flash block did not release its CUDA storage.")
     torch.cuda.synchronize()
 
