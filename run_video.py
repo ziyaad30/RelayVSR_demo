@@ -56,6 +56,8 @@ def ensure_dependencies() -> None:
         "skimage": "scikit-image",
         "requests": "requests",
     }
+    if shutil.which("ffmpeg") is None and importlib.util.find_spec("imageio_ffmpeg") is None:
+        packages["imageio_ffmpeg"] = "imageio-ffmpeg"
     missing = [package for module, package in packages.items()
                if importlib.util.find_spec(module) is None]
     if missing:
