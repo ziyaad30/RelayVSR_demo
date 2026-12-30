@@ -195,6 +195,7 @@ def load_streaming_checkpoints(
     variant = flash_config.pop("variant", "S")
 
     from refvsr_inference.models.flash.model import FlashVSRConditionNet
+    from refvsr_inference.models.flash._flashvsr_ops import _RotaryEmbedding3D
     from refvsr_inference.models.wan.transformer import (
         WanRotaryPosEmbed,
         WanTransformer3DModel,
@@ -212,6 +213,12 @@ def load_streaming_checkpoints(
         int(wan.config.attention_head_dim),
         tuple(int(value) for value in wan.config.patch_size),
         int(wan.config.rope_max_seq_len),
+    ).to(device=target)
+
+    # Flash RoPE frequencies are non-persistent buffers too. The Flash model
+    # was built on meta, so replace its RoPE module with a real device instance.
+    flash.backbone.rope = _RotaryEmbedding3D(
+        theta=float(flash_config.get("rope_theta", 10_000.0))
     ).to(device=target)
 
     wan.eval().requires_grad_(False)
