@@ -79,8 +79,15 @@ def main() -> None:
         flash.backbone.rope.height_inv_freq,
         flash.backbone.rope.width_inv_freq,
     )
-    if any(buffer.device != DEVICE for buffer in rope_buffers):
-        raise RuntimeError("Flash RoPE frequency buffers are not on CUDA.")
+    if any(
+        buffer.device.type != DEVICE.type
+        or (DEVICE.index is not None and buffer.device.index != DEVICE.index)
+        for buffer in rope_buffers
+    ):
+        devices = [str(buffer.device) for buffer in rope_buffers]
+        raise RuntimeError(
+            f"Flash RoPE frequency buffers are on unexpected devices: {devices}"
+        )
     print("PASS: Flash RoPE frequency buffers are materialized on CUDA.")
 
     torch.cuda.reset_peak_memory_stats(DEVICE)
