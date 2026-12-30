@@ -83,12 +83,12 @@ def download_checkpoint(url: str, destination: Path) -> None:
                         print(
                             f"  {percent:3d}%  {downloaded / 1024**3:.2f} / "
                             f"{total / 1024**3:.2f} GiB",
-                            end="\\r",
+                            end="\r",
                             flush=True,
                         )
                         last_report = percent
                 else:
-                    print(f"  {downloaded / 1024**3:.2f} GiB downloaded", end="\\r", flush=True)
+                    print(f"  {downloaded / 1024**3:.2f} GiB downloaded", end="\r", flush=True)
 
         print()
         if total and downloaded != total:
