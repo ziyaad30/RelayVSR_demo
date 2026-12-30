@@ -10,7 +10,11 @@ from safetensors import safe_open
 RELAYVSR_ROOT = Path(r"C:\Users\User\Desktop\tests\RelayVSR")
 WAN_PATH = RELAYVSR_ROOT / "weights" / "wan.safetensors"
 FLASH_PATH = RELAYVSR_ROOT / "weights" / "flash.safetensors"
-PROJECT_ROOT = Path(__file__).resolve().parents[1]\nif str(PROJECT_ROOT) not in sys.path:\n    sys.path.insert(0, str(PROJECT_ROOT))\n\nDEVICE = torch.device("cuda")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+DEVICE = torch.device("cuda")
 DTYPE = torch.float16
 
 
