@@ -81,3 +81,8 @@ Only mark a test as passed when the user reports success or a verifiable test re
 - Added `apply_wan_sdpa_patch.py`. It applies the tested SDPA implementation to a clean upstream RelayVSR checkout, updates the Wan backend selector to accept `sdpa`, routes both full-sequence local-window inference and streaming local-window inference through the tested implementation, removes FlexAttention imports/dispatcher helpers from the patched transformer path, and writes original-file backups.
 - The installer refuses unknown source layouts and parses both transformed Python files before writing. The actual upstream model import/inference has not yet been tested; that is the next user-side validation after applying the patch.
 - SDPA mode is inference-only and requires a local spatial window plus `torch.inference_mode()`. The normal Flex backend is not used by this patched path.
+
+### 2026-12-30 — User applied Wan SDPA patch; verification script added
+- User successfully ran `apply_wan_sdpa_patch.py` against the upstream checkout at `C:\\Users\\User\\Desktop\\tests\\RelayVSR`; installer reported `PASS: SDPA patch applied` and created `.pre_sdpa` backups.
+- Added `verify_wan_sdpa_patch.py` to run the next lightweight validation entirely from Python: syntax checks, absence of FlexAttention/Triton imports, SDPA route checks, direct import of the patched spatial-attention module, and a small real SDPA forward pass. It does not load model weights or require diffusers/accelerate.
+- Not yet run by the user. No full Wan transformer import or model inference pass is claimed.
