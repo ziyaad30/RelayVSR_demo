@@ -95,7 +95,7 @@ def start_job():
         if frames > 1000000: return jsonify(error='Frame limit must be 1,000,000 or less.'), 400
         fidelity = float(request.form.get("fidelity", "0.80"))
         strength = float(request.form.get("strength", "0.65"))
-        background_strength = float(request.form.get("background_strength", "0.65"))
+        background_strength = float(request.form.get("background_strength", "0.35"))
         background_enhance = request.form.get("background_enhance") == "1"
     except ValueError:
         return jsonify(error="One or more settings are invalid."), 400
