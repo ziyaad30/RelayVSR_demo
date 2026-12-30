@@ -212,9 +212,12 @@ def load_models():
     if os.name == "nt":
         try:
             import torch
-            torch_lib = Path(torch.__file__).resolve().parent / "lib"
+            torch_package = Path(torch.__file__).resolve().parent
+            torch_lib = torch_package / "lib"
             dll_dirs = [torch_lib]
-            nvidia_root = torch_lib.parent / "nvidia"
+            # pip/conda CUDA runtime wheels live beside the torch package,
+            # under site-packages/nvidia, not inside torch/nvidia.
+            nvidia_root = torch_package.parent / "nvidia"
             if nvidia_root.is_dir():
                 dll_dirs.extend(path for path in nvidia_root.glob("*/bin") if path.is_dir())
             for dll_dir in dll_dirs:
