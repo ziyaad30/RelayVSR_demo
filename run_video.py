@@ -33,7 +33,7 @@ RESTORE_STRENGTH = float(os.environ.get("CODEFORMER_STRENGTH", "0.65"))
 # 0 means process the whole video. Set to e.g. 24 for a one-second test.
 MAX_FRAMES = int(os.environ.get("CODEFORMER_MAX_FRAMES", "0"))
 BACKGROUND_ENHANCE = os.environ.get("CODEFORMER_BG_ENHANCE", "0") == "1"
-BACKGROUND_STRENGTH = float(os.environ.get("CODEFORMER_BG_STRENGTH", "0.35"))
+BACKGROUND_STRENGTH = float(os.environ.get("CODEFORMER_BG_STRENGTH", "0.65"))
 
 # Mobile RetinaFace is lighter than the ResNet50 detector.
 DETECTION_MODEL = "retinaface_mobile0.25"
@@ -149,10 +149,14 @@ def enhance_frame_details(frame: np.ndarray, strength: float) -> np.ndarray:
         return frame
     lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
     luminance, a_channel, b_channel = cv2.split(lab)
-    clahe = cv2.createCLAHE(clipLimit=1.0 + 0.35 * strength, tileGridSize=(8, 8))
+    # The previous default was too restrained to be obvious on clean footage.
+    clahe = cv2.createCLAHE(
+        clipLimit=1.0 + 2.0 * strength,
+        tileGridSize=(8, 8),
+    )
     enhanced = clahe.apply(luminance)
     blurred = cv2.GaussianBlur(enhanced, (0, 0), 1.0)
-    amount = 0.55 * strength
+    amount = 0.80 * strength
     sharpened = cv2.addWeighted(enhanced, 1.0 + amount, blurred, -amount, 0)
     merged = cv2.merge((sharpened, a_channel, b_channel))
     return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
@@ -270,6 +274,22 @@ def main() -> None:
 
                 original = frame.copy()
                 working_frame = enhance_frame_details(original, BACKGROUND_STRENGTH) if BACKGROUND_ENHANCE else original
+                if restored_frames == 0:
+                    if BACKGROUND_ENHANCE:
+                        delta = cv2.absdiff(original, working_frame)
+                        mean_delta = float(delta.mean())
+                        changed_pct = float(
+                            np.count_nonzero(np.max(delta, axis=2) >= 2) * 100.0
+                            / delta.shape[0] / delta.shape[1]
+                        )
+                        print(
+                            f"Background detail enhancement APPLIED: strength={BACKGROUND_STRENGTH:.2f}, "
+                            f"mean pixel change={mean_delta:.2f}/255, visibly changed pixels={changed_pct:.1f}%",
+                            flush=True,
+                        )
+                        del delta
+                    else:
+                        print("Background detail enhancement DISABLED.", flush=True)
                 face_helper.clean_all()
                 face_helper.read_image(working_frame)
                 face_count = face_helper.get_face_landmarks_5(
