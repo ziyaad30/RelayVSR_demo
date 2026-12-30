@@ -34,7 +34,7 @@ def reference(q, k, v, spec):
         vv = v[:, idx].permute(0, 2, 1, 3)
         scores = (qv.unsqueeze(2) * kv).sum(-1) * scale
         probs = scores.softmax(-1)
-        out[:, qi] = (probs.unsqueeze(-1) * vv).sum(2).transpose(1, 2)
+        out[:, qi] = (probs.unsqueeze(-1) * vv).sum(2)
     return out
 
 
