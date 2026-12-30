@@ -162,18 +162,16 @@ def ensure_models() -> None:
         # The release ZIP has appeared with different parent-folder layouts.
         # Copy the expected ONNX files by basename rather than assuming one
         # exact directory structure inside the archive.
-        found = set()
         try:
             with zipfile.ZipFile(buffalo_zip) as archive:
                 for info in archive.infolist():
-                    basename = Path(info.filename.replace("\\\\", "/")).name
+                    basename = Path(info.filename).name
                     if basename not in required_models or info.is_dir():
                         continue
                     target = MODEL_DIR / basename
                     with archive.open(info) as source, target.open("wb") as dest:
                         shutil.copyfileobj(source, dest)
                     if target.stat().st_size > 1024:
-                        found.add(basename)
                     else:
                         target.unlink(missing_ok=True)
         except zipfile.BadZipFile as exc:
