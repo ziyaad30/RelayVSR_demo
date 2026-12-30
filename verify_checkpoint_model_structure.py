@@ -6,11 +6,9 @@ from pathlib import Path
 
 import torch
 import diffusers
-import accelerate
-from accelerate import init_empty_weights
 from safetensors import safe_open
 
-RELAYVSR_ROOT = Path(r"C:\\Users\\User\\Desktop\\tests\\RelayVSR")
+RELAYVSR_ROOT = Path(r"C:\Users\User\Desktop\tests\RelayVSR")
 WAN_PATH = RELAYVSR_ROOT / "weights" / "wan.safetensors"
 FLASH_PATH = RELAYVSR_ROOT / "weights" / "flash.safetensors"
 
@@ -54,7 +52,6 @@ def main() -> None:
     print("RelayVSR checkpoint/model structure validation")
     print(f"PyTorch: {torch.__version__}")
     print(f"Diffusers: {diffusers.__version__}")
-    print(f"Accelerate: {accelerate.__version__}")
 
     for path in (WAN_PATH, FLASH_PATH):
         if not path.is_file():
@@ -93,7 +90,7 @@ def main() -> None:
     variant = flash_config.pop("variant", "S")
 
     print("Constructing both models on the meta device; no checkpoint tensors are loaded.")
-    with init_empty_weights():
+    with torch.device("meta"):
         wan = WanTransformer3DModel.from_config(wan_config)
         wan.lq_proj = wan.build_lq_proj()
         wan.register_buffer("prompt_embeds", torch.empty(prompt_shape))
