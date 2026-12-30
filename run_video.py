@@ -93,21 +93,31 @@ def download_file(url: str, destination: Path) -> None:
 
 def ensure_codeformer_source() -> None:
     marker = CODEFORMER_ROOT / "basicsr" / "archs" / "codeformer_arch.py"
-    if marker.is_file():
-        return
+    if not marker.is_file():
+        VENDOR_ROOT.mkdir(parents=True, exist_ok=True)
+        archive = VENDOR_ROOT / "CodeFormer-main.zip"
+        download_file("https://codeload.github.com/sczhou/CodeFormer/zip/refs/heads/master", archive)
+        with zipfile.ZipFile(archive) as bundle:
+            bundle.extractall(VENDOR_ROOT)
+        extracted = VENDOR_ROOT / "CodeFormer-master"
+        if not (extracted / "basicsr" / "archs" / "codeformer_arch.py").is_file():
+            raise RuntimeError("Downloaded CodeFormer source has an unexpected layout.")
+        if CODEFORMER_ROOT.exists():
+            shutil.rmtree(CODEFORMER_ROOT)
+        extracted.rename(CODEFORMER_ROOT)
+        archive.unlink(missing_ok=True)
 
-    VENDOR_ROOT.mkdir(parents=True, exist_ok=True)
-    archive = VENDOR_ROOT / "CodeFormer-main.zip"
-    download_file("https://codeload.github.com/sczhou/CodeFormer/zip/refs/heads/master", archive)
-    with zipfile.ZipFile(archive) as bundle:
-        bundle.extractall(VENDOR_ROOT)
-    extracted = VENDOR_ROOT / "CodeFormer-master"
-    if not (extracted / "basicsr" / "archs" / "codeformer_arch.py").is_file():
-        raise RuntimeError("Downloaded CodeFormer source has an unexpected layout.")
-    if CODEFORMER_ROOT.exists():
-        shutil.rmtree(CODEFORMER_ROOT)
-    extracted.rename(CODEFORMER_ROOT)
-    archive.unlink(missing_ok=True)
+    # The upstream source archive omits this generated file in some revisions.
+    # BasicSR imports these names from basicsr.version at package startup.
+    version_file = CODEFORMER_ROOT / "basicsr" / "version.py"
+    if not version_file.is_file():
+        version_file.write_text(
+            "# Generated compatibility version file.\\n"
+            "__version__ = '1.3.2'\\n"
+            "__gitsha__ = '1.3.2'\\n"
+            "version_info = (1, 3, 2)\\n",
+            encoding="utf-8",
+        )
 
 
 def ensure_weights() -> None:
