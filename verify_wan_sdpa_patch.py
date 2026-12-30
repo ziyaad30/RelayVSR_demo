@@ -54,21 +54,37 @@ def main() -> int:
 
     if "torch.nn.attention.flex_attention" in transformer_source:
         raise AssertionError("FlexAttention import remains in transformer.py")
-    if "_flex_attention" in transformer_source:
-        raise AssertionError("FlexAttention dispatcher remains in transformer.py")
-    print("PASS: transformer has no FlexAttention import/dispatcher")
+    # Upstream call sites retain this compatibility wrapper name.
+    # Verify its implementation dispatches to SDPA, not FlexAttention.
+    tree = ast.parse(transformer_source, filename=str(transformer_path))
+    wrapper = next(
+        (
+            node for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == "_run_flex_attention"
+        ),
+        None,
+    )
+    if wrapper is None:
+        raise AssertionError("SDPA compatibility wrapper is missing")
+    wrapper_source = ast.get_source_segment(transformer_source, wrapper) or ""
+    if "_flex_attention(" in wrapper_source or "create_block_mask(" in wrapper_source:
+        raise AssertionError("FlexAttention implementation remains inside compatibility wrapper")
+    if "spatial_attention(" not in wrapper_source:
+        raise AssertionError("Compatibility wrapper does not call the SDPA implementation")
+    print("PASS: no FlexAttention import; compatibility wrapper dispatches to SDPA")
 
     if "import triton" in spatial_source or "from triton" in spatial_source:
         raise AssertionError("Triton import remains in spatial_attention.py")
     print("PASS: spatial attention has no Triton import")
 
-    if '("flex", "sdpa")' not in transformer_source:
+    if '("flex", "triton", "sdpa")' not in transformer_source:
         raise AssertionError('Transformer backend validation does not include "sdpa"')
     if 'self.config.spatial_attention_backend in ("triton", "sdpa")' not in transformer_source:
         raise AssertionError("Full-sequence SDPA route was not found")
     if 'self.config.spatial_attention_backend == "sdpa"' not in transformer_source:
         raise AssertionError("SDPA fallthrough guard was not found")
-    if 'self.config.spatial_attention_backend in ("triton", "sdpa")' not in transformer_source:
+    if 'if hidden_states.is_cuda and self.config.spatial_attention_backend in ("triton", "sdpa"):' not in transformer_source:
         raise AssertionError("Streaming SDPA route was not found")
     print('PASS: "sdpa" backend selector, full-sequence and streaming routes are present')
 
