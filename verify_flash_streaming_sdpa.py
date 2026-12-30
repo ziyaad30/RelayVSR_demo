@@ -73,11 +73,23 @@ def main() -> None:
 
     if state.frame_index != total_frames:
         raise AssertionError(f"Expected frame_index={total_frames}, got {state.frame_index}")
+    tokens_per_frame = latent_h * latent_w
+    expected_cache_tokens = 2 * tokens_per_frame
     for layer_index, cache in enumerate(state.video):
         if cache is None:
             raise AssertionError(f"Video KV cache missing at layer {layer_index}.")
-        if cache.key.shape[2] > 2 or cache.value.shape[2] > 2:
-            raise AssertionError(f"Video KV cache exceeded 2-frame window at layer {layer_index}.")
+        key_tokens = cache.key.shape[2]
+        value_tokens = cache.value.shape[2]
+        if key_tokens > expected_cache_tokens or value_tokens > expected_cache_tokens:
+            raise AssertionError(
+                f"Video KV cache exceeded 2-frame capacity at layer {layer_index}: "
+                f"K={key_tokens}, V={value_tokens}, limit={expected_cache_tokens} tokens."
+            )
+        if key_tokens != expected_cache_tokens or value_tokens != expected_cache_tokens:
+            raise AssertionError(
+                f"Expected a full 2-frame cache at layer {layer_index}: "
+                f"K={key_tokens}, V={value_tokens}, expected={expected_cache_tokens}."
+            )
         if not torch.isfinite(cache.key).all() or not torch.isfinite(cache.value).all():
             raise AssertionError(f"Non-finite video KV cache at layer {layer_index}.")
 
@@ -85,7 +97,7 @@ def main() -> None:
     peak = torch.cuda.max_memory_allocated(device) / (1024 ** 2)
     print(f"PASS: {total_frames} Flash frames; output={tuple(outputs[-1].shape)}")
     print(f"PASS: endpoint conditioning and SDPA local attention across {len(state.video)} layers")
-    print("PASS: rolling video KV cache stayed within the 2-frame window")
+    print(f"PASS: rolling video KV cache retained {expected_cache_tokens}/{expected_cache_tokens} tokens per layer (2 frames)")
     print(f"Peak allocated VRAM: {peak:.1f} MiB")
     print("PASS: Flash streaming forward")
 
