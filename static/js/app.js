@@ -32,7 +32,7 @@ function restoreSettings() {
   if (typeof settings.backgroundEnhance === "boolean") $("backgroundEnhance").checked = settings.backgroundEnhance;
   if (settings.outputResolution === "original" || settings.outputResolution === "2x") $("outputResolution").value = settings.outputResolution;
   if (typeof settings.backgroundStrength === "string" && Number.isFinite(Number(settings.backgroundStrength)) && Number(settings.backgroundStrength) >= 0 && Number(settings.backgroundStrength) <= 1) $("backgroundStrength").value = settings.backgroundStrength;
-  if (typeof settings.frameLimit === "string" && /^\\d+$/.test(settings.frameLimit) && Number(settings.frameLimit) <= 1000000) $("frameLimit").value = settings.frameLimit;
+  if (typeof settings.frameLimit === "string" && /^\d+$/.test(settings.frameLimit) && Number(settings.frameLimit) <= 1000000) $("frameLimit").value = settings.frameLimit;
 
   ["fidelity", "strength", "backgroundStrength"].forEach(id => {
     $(id + "Value").textContent = Number($(id).value).toFixed(2);
