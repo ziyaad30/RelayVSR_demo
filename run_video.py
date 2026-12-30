@@ -33,7 +33,7 @@ RESTORE_STRENGTH = float(os.environ.get("CODEFORMER_STRENGTH", "0.65"))
 # 0 means process the whole video. Set to e.g. 24 for a one-second test.
 MAX_FRAMES = int(os.environ.get("CODEFORMER_MAX_FRAMES", "0"))
 BACKGROUND_ENHANCE = os.environ.get("CODEFORMER_BG_ENHANCE", "0") == "1"
-BACKGROUND_STRENGTH = float(os.environ.get("CODEFORMER_BG_STRENGTH", "0.65"))
+BACKGROUND_STRENGTH = float(os.environ.get("CODEFORMER_BG_STRENGTH", "0.35"))
 
 # Mobile RetinaFace is lighter than the ResNet50 detector.
 DETECTION_MODEL = "retinaface_mobile0.25"
@@ -151,12 +151,12 @@ def enhance_frame_details(frame: np.ndarray, strength: float) -> np.ndarray:
     luminance, a_channel, b_channel = cv2.split(lab)
     # The previous default was too restrained to be obvious on clean footage.
     clahe = cv2.createCLAHE(
-        clipLimit=1.0 + 2.0 * strength,
+        clipLimit=1.0 + 0.35 * strength,
         tileGridSize=(8, 8),
     )
     enhanced = clahe.apply(luminance)
     blurred = cv2.GaussianBlur(enhanced, (0, 0), 1.0)
-    amount = 0.80 * strength
+    amount = 0.55 * strength
     sharpened = cv2.addWeighted(enhanced, 1.0 + amount, blurred, -amount, 0)
     merged = cv2.merge((sharpened, a_channel, b_channel))
     return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
