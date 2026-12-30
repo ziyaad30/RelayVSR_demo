@@ -68,7 +68,9 @@ def main() -> int:
         raise AssertionError("Full-sequence SDPA route was not found")
     if 'self.config.spatial_attention_backend == "sdpa"' not in transformer_source:
         raise AssertionError("SDPA fallthrough guard was not found")
-    print('PASS: "sdpa" backend selector and inference route are present')
+    if 'self.config.spatial_attention_backend in ("triton", "sdpa")' not in transformer_source:
+        raise AssertionError("Streaming SDPA route was not found")
+    print('PASS: "sdpa" backend selector, full-sequence and streaming routes are present')
 
     module = load_module(spatial_path)
     if not callable(getattr(module, "spatial_attention", None)):
