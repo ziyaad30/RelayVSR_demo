@@ -68,9 +68,14 @@ def main() -> int:
     if wrapper is None:
         raise AssertionError("SDPA compatibility wrapper is missing")
     wrapper_source = ast.get_source_segment(transformer_source, wrapper) or ""
-    if "_flex_attention(" in wrapper_source or "create_block_mask(" in wrapper_source:
+    wrapper_calls = {
+        node.func.id
+        for node in ast.walk(wrapper)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    if "_flex_attention" in wrapper_calls or "create_block_mask" in wrapper_calls:
         raise AssertionError("FlexAttention implementation remains inside compatibility wrapper")
-    if "spatial_attention(" not in wrapper_source:
+    if "spatial_attention" not in wrapper_calls:
         raise AssertionError("Compatibility wrapper does not call the SDPA implementation")
     print("PASS: no FlexAttention import; compatibility wrapper dispatches to SDPA")
 
