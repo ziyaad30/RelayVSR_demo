@@ -80,16 +80,17 @@ def main() -> None:
             if not torch.isfinite(last_output).all():
                 raise AssertionError(f"Frame {index}: output contains NaN or Inf.")
 
+            expected_this_frame = min(index + 1, WINDOW_FRAMES) * tokens_per_frame
             current_tokens = []
             for layer_index, cache in enumerate(state.video):
                 if cache is None:
                     raise AssertionError(f"Video cache missing at layer {layer_index}.")
                 key_tokens = cache.key.shape[2]
                 value_tokens = cache.value.shape[2]
-                if key_tokens != value_tokens or key_tokens > expected_cache_tokens:
+                if key_tokens != value_tokens or key_tokens != expected_this_frame:
                     raise AssertionError(
-                        f"Frame {index}, layer {layer_index}: invalid cache "
-                        f"K={key_tokens}, V={value_tokens}, limit={expected_cache_tokens}."
+                        f"Frame {index}, layer {layer_index}: expected "
+                        f"{expected_this_frame} K/V tokens, got K={key_tokens}, V={value_tokens}."
                     )
                 if not torch.isfinite(cache.key).all() or not torch.isfinite(cache.value).all():
                     raise AssertionError(
@@ -97,7 +98,7 @@ def main() -> None:
                     )
                 current_tokens.append(key_tokens)
 
-            if current_tokens and current_tokens[0] < previous_tokens:
+            if index >= WINDOW_FRAMES:
                 rollover_count += 1
             previous_tokens = current_tokens[0] if current_tokens else 0
 
@@ -117,7 +118,7 @@ def main() -> None:
         f"final output={tuple(last_output.shape)}"
     )
     print(
-        f"PASS: {rollover_count} cache rollovers; "
+        f"PASS: {rollover_count} cache rollovers after the window filled; "
         f"{expected_cache_tokens}/{expected_cache_tokens} tokens retained per layer"
     )
     print("PASS: outputs and cached K/V remained finite; cache stayed bounded")
