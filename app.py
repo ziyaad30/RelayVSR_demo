@@ -92,6 +92,7 @@ def start_job():
         return jsonify(error="Unsupported format. Use MP4, MOV, MKV, WEBM or AVI."), 400
     try:
         frames = int(request.form.get("max_frames", "0"))
+        if frames > 1000000: return jsonify(error='Frame limit must be 1,000,000 or less.'), 400
         fidelity = float(request.form.get("fidelity", "0.80"))
         strength = float(request.form.get("strength", "0.65"))
     except ValueError:
