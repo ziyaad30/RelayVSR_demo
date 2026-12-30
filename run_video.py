@@ -112,10 +112,10 @@ def ensure_codeformer_source() -> None:
     version_file = CODEFORMER_ROOT / "basicsr" / "version.py"
     if not version_file.is_file():
         version_file.write_text(
-            "# Generated compatibility version file.\\n"
-            "__version__ = '1.3.2'\\n"
-            "__gitsha__ = '1.3.2'\\n"
-            "version_info = (1, 3, 2)\\n",
+            "# Generated compatibility version file.\n"
+            "__version__ = '1.3.2'\n"
+            "__gitsha__ = '1.3.2'\n"
+            "version_info = (1, 3, 2)\n",
             encoding="utf-8",
         )
 
