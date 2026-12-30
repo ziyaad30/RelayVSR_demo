@@ -6,6 +6,11 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+try:
+    import psutil
+except ImportError:
+    psutil = None
+
 RELAYVSR_ROOT = Path(r"C:\Users\User\Desktop\tests\RelayVSR")
 WAN_PATH = RELAYVSR_ROOT / "weights" / "wan.safetensors"
 FLASH_PATH = RELAYVSR_ROOT / "weights" / "flash.safetensors"
@@ -19,6 +24,20 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 if str(RELAYVSR_ROOT) not in sys.path:
     sys.path.insert(0, str(RELAYVSR_ROOT))
+
+
+def report_memory(stage: str) -> None:
+    if psutil is None:
+        return
+    memory = psutil.virtual_memory()
+    process = psutil.Process()
+    rss = process.memory_info().rss / 2**30
+    available = memory.available / 2**30
+    print(
+        f"RAM [{stage}]: process {rss:.2f} GiB; "
+        f"system available {available:.2f} GiB; "
+        f"system used {memory.percent}%"
+    )
 
 
 def assert_blocks_released(model: torch.nn.Module, prefix: str) -> None:
@@ -44,10 +63,12 @@ def main() -> None:
     from streaming_checkpoints import load_streaming_checkpoints
 
     print(f"PyTorch {torch.__version__}; Diffusers {diffusers_version}")
+    report_memory("before loading")
     print("Loading real RelayVSR checkpoint weights with block streaming...")
     wan, flash, wan_streamer, flash_streamer, stats = load_streaming_checkpoints(
         WAN_PATH, FLASH_PATH, device=DEVICE, dtype=DTYPE,
     )
+    report_memory("after checkpoint loading")
     print(
         "Non-block weights: "
         f"Wan {stats['wan_non_block_bytes'] / 2**20:.1f} MiB; "
@@ -77,6 +98,7 @@ def main() -> None:
         )
         assert_blocks_released(wan, "blocks")
         print("PASS: Wan conditioning precompute completed; all Wan blocks released.")
+        report_memory("after Wan conditioning")
 
         print("2/4 Running one real-checkpoint Wan streaming frame...")
         native = torch.rand(
@@ -103,11 +125,13 @@ def main() -> None:
             raise RuntimeError("Wan produced non-finite latent values.")
         assert_blocks_released(wan, "blocks")
         print(f"PASS: Wan output {tuple(latent.shape)}; all 30 blocks released.")
+        report_memory("after Wan frame")
 
         print("3/4 Preparing real Flash endpoint conditioning...")
         condition = flash.prepare_condition(latent[:, :, 0].to(dtype=DTYPE))
         assert_blocks_released(flash, "backbone.blocks")
         print("PASS: Flash endpoint condition prepared; all 10 Flash blocks released.")
+        report_memory("after Flash conditioning")
 
         print("4/4 Running one real-checkpoint Flash restoration frame...")
         state = flash.begin_stream(
