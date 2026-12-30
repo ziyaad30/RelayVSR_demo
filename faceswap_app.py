@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
-import importlib.metadata
 import os
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import urllib.request
@@ -108,56 +106,41 @@ def download_file(url: str, destination: Path) -> None:
 
 
 def ensure_dependencies() -> None:
+    # The WebUI must never modify the active Python environment.
     required = {
         "tqdm": "tqdm",
         "onnx": "onnx",
+        "onnxruntime": "onnxruntime (GPU recommended; CPU also works)",
+        "insightface": "insightface",
         "scipy": "scipy",
         "sklearn": "scikit-learn",
         "skimage": "scikit-image",
         "prettytable": "prettytable",
         "easydict": "easydict",
-        "cython": "Cython",
         "albumentations": "albumentations",
         "requests": "requests",
         "PIL": "Pillow",
         "matplotlib": "matplotlib",
     }
-    if shutil.which("ffmpeg") is None:
-        required["imageio_ffmpeg"] = "imageio-ffmpeg"
-    missing = [package for module, package in required.items()
-               if importlib.util.find_spec(module) is None]
-    if missing:
-        log("Installing face-swap runtime dependencies: " + ", ".join(missing))
-        subprocess.check_call([
-            sys.executable, "-m", "pip", "install",
-            "--disable-pip-version-check", *missing
-        ])
+    if shutil.which("ffmpeg") is None and importlib.util.find_spec("imageio_ffmpeg") is None:
+        required["imageio_ffmpeg"] = "imageio-ffmpeg (or install FFmpeg separately)"
 
-    # Prefer the CUDA-enabled ONNX Runtime build. Do not touch or upgrade PyTorch.
-    try:
-        importlib.metadata.version("onnxruntime-gpu")
-    except importlib.metadata.PackageNotFoundError:
+    missing = []
+    for module, package in required.items():
         try:
-            importlib.metadata.version("onnxruntime")
-        except importlib.metadata.PackageNotFoundError:
-            pass
-        else:
-            log("Replacing CPU-only ONNX Runtime with its CUDA build…")
-            subprocess.run([
-                sys.executable, "-m", "pip", "uninstall", "-y", "onnxruntime"
-            ], check=True, stdout=subprocess.DEVNULL)
-        subprocess.check_call([
-            sys.executable, "-m", "pip", "install",
-            "--disable-pip-version-check", "onnxruntime-gpu==1.20.1"
-        ])
+            available = importlib.util.find_spec(module) is not None
+        except (ImportError, ValueError, ModuleNotFoundError):
+            available = False
+        if not available:
+            missing.append(package)
 
-    if importlib.util.find_spec("insightface") is None:
-        log("Installing InsightFace 0.7.3 (without changing PyTorch)...")
-        subprocess.check_call([
-            sys.executable, "-m", "pip", "install",
-            "--disable-pip-version-check", "--no-deps", "--no-build-isolation",
-            "insightface==0.7.3"
-        ])
+    if missing:
+        raise RuntimeError(
+            "Required packages are missing from the current Python environment: "
+            + ", ".join(missing)
+            + ". The Face Swap WebUI will NOT install or change packages. "
+              "Install dependencies manually in a separate environment, then restart the app."
+        )
 
 
 def ensure_models() -> None:
