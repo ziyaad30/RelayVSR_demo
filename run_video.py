@@ -55,6 +55,8 @@ def ensure_dependencies() -> None:
         "scipy": "scipy",
         "skimage": "scikit-image",
         "requests": "requests",
+        # Imported by BasicSR losses during package initialization, even for inference.
+        "lpips": "lpips",
     }
     if shutil.which("ffmpeg") is None and importlib.util.find_spec("imageio_ffmpeg") is None:
         packages["imageio_ffmpeg"] = "imageio-ffmpeg"
