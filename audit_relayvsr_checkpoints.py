@@ -231,8 +231,7 @@ def ensure_checkpoint(item: dict) -> Path:
 
 
 def inspect_checkpoint(path: Path, expected_format: str) -> None:
-    print(f"
-Inspecting: {path.name}", flush=True)
+    print(f"\nInspecting: {path.name}", flush=True)
     print(f"Size: {format_bytes(path.stat().st_size)}", flush=True)
 
     with safe_open(str(path), framework="pt", device="cpu") as handle:
@@ -284,8 +283,7 @@ def main() -> None:
         path = ensure_checkpoint(item)
         inspect_checkpoint(path, item["format"])
 
-    print("
-PASS: both official checkpoint files are present and their headers are valid.")
+    print("\nPASS: both official checkpoint files are present and their headers are valid.")
     print("This audit does not load the models or test inference.")
 
 
@@ -293,6 +291,5 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("
-Interrupted. Any .part file is kept so the next run can resume.")
+        print("\nInterrupted. Any .part file is kept so the next run can resume.")
         sys.exit(130)
