@@ -1,4 +1,4 @@
-"""Portable Wan spatial attention using PyTorch SDPA only.
+"Portable Wan spatial attention using PyTorch SDPA only.
 
 Matches RelayVSR's shifted, boundary-preserving spatial window and causal
 temporal window. No Triton import or dependency.
@@ -23,6 +23,39 @@ class SpatialAttentionSpec:
     query_frame_offset: int = 0
     key_frame_offset: int = 0
 
+    def mask_mod(self):
+        """Return the same logical mask callback used by upstream FlexAttention."""
+        height, width = self.height, self.width
+        wh = min(self.window_height, height)
+        ww = min(self.window_width, width)
+        span = height * width
+        q_offset = self.query_frame_offset
+        k_offset = self.key_frame_offset
+        window = self.temporal_window
+
+        def mask(batch, head, q, k):
+            del batch, head
+            qt = torch.div(q, span, rounding_mode="floor") + q_offset
+            kt = torch.div(k, span, rounding_mode="floor") + k_offset
+            qpos = q.remainder(span)
+            kpos = k.remainder(span)
+            qy = torch.div(qpos, width, rounding_mode="floor")
+            qx = qpos.remainder(width)
+            ky = torch.div(kpos, width, rounding_mode="floor")
+            kx = kpos.remainder(width)
+            top = (qy - wh // 2).clamp(0, height - wh)
+            left = (qx - ww // 2).clamp(0, width - ww)
+            return (
+                (kt <= qt)
+                & (kt > qt - window)
+                & (ky >= top)
+                & (ky < top + wh)
+                & (kx >= left)
+                & (kx < left + ww)
+            )
+
+        return mask
+
 
 def spatial_attention(query: torch.Tensor, key: torch.Tensor,
                       value: torch.Tensor, spec: SpatialAttentionSpec,
@@ -39,7 +72,7 @@ def spatial_attention(query: torch.Tensor, key: torch.Tensor,
     if query_chunk_size <= 0:
         raise ValueError("query_chunk_size must be positive.")
 
-    b, q_tokens, heads, dim = query.shape
+    _, q_tokens, _, _ = query.shape
     h, w = spec.height, spec.width
     key_frames = spec.frames if spec.key_frames is None else spec.key_frames
     if min(spec.frames, h, w, key_frames, spec.temporal_window) <= 0:
@@ -57,7 +90,6 @@ def spatial_attention(query: torch.Tensor, key: torch.Tensor,
     wh, ww = min(spec.window_height, h), min(spec.window_width, w)
     span = h * w
     device = query.device
-    # SDPA expects [B, heads, sequence, head_dim].
     q = query.transpose(1, 2)
     k = key.transpose(1, 2)
     v = value.transpose(1, 2)
@@ -88,10 +120,10 @@ def spatial_attention(query: torch.Tensor, key: torch.Tensor,
         visible_x = (key_x[None, :] >= left[:, None]) & (
             key_x[None, :] < left[:, None] + ww
         )
-        # Boolean SDPA masks use True for positions that are allowed.
         mask = (visible_t & visible_y & visible_x)[None, None, :, :]
         output[:, :, start:stop] = F.scaled_dot_product_attention(
-            q[:, :, start:stop], k, v, attn_mask=mask
+            q[:, :, start:stop], k, v, attn_mask=mask,
+            dropout_p=0.0, is_causal=False,
         )
 
     return output.transpose(1, 2).contiguous()
