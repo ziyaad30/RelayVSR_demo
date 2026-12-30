@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#151816"><title>Image Enhancement</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<style>
+.image-workspace{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:18px;align-items:start}
+.image-preview{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:15px}
+.preview-card{min-width:0;border:1px solid var(--line);border-radius:7px;background:#151a16;overflow:hidden}
+.preview-card img{display:block;width:100%;height:260px;object-fit:contain;background:#101310}
+.preview-card small{display:block;padding:9px 11px;color:var(--muted);font:9px var(--mono);letter-spacing:.7px}
+.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:17px 0}
+.metric{padding:11px 9px;background:#202621;border:1px solid #2b342d;border-radius:6px;min-width:0}
+.metric small{display:block;color:var(--muted);font:9px var(--mono);letter-spacing:.6px}
+.metric strong{display:block;margin-top:7px;font:600 14px var(--mono);overflow-wrap:anywhere}
+@media(max-width:1000px){.image-workspace{grid-template-columns:1fr}.image-preview{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.main{margin-left:0;padding:0 16px}.sidebar{display:none}.page-heading{padding:28px 0 22px}.image-preview{grid-template-columns:1fr}.preview-card img{height:220px}.panel{padding:16px}}
+</style></head><body>
+<div class="app-shell"><aside class="sidebar">
+<a class="brand" href="/"><span class="brand-mark"><i></i><i></i><i></i></span><span><strong>FRAMEWORK</strong><small>IMAGE ENHANCEMENT</small></span></a>
+<div class="side-label">WORKSPACE</div><a class="nav-item active" href="#"><span class="nav-icon">▧</span>Image enhancement<span class="nav-dot"></span></a>
+<div class="side-label side-label-spaced">PIPELINE</div>
+<div class="pipeline-item"><span class="pipeline-number">01</span><span><b>Full-image upscaling</b><small>Real-ESRGAN x2plus</small></span></div>
+<div class="pipeline-item"><span class="pipeline-number">02</span><span><b>Face restoration</b><small>CodeFormer · FP32</small></span></div>
+<div class="sidebar-bottom"><div class="gpu-card"><span class="gpu-indicator"></span><div><b>LOCAL GPU</b><small>NVIDIA · CUDA</small></div><span class="gpu-state">READY</span></div><div class="sidebar-foot">PRIVATE LOCAL WORKSPACE<br>PROCESSING STAYS ON THIS PC</div></div>
+</aside><main class="main">
+<header class="topbar"><div class="breadcrumbs">Workspace <span>/</span> <b>Image enhancement</b></div><div class="topbar-right"><span class="secure-mark">◈</span> LOCAL PROCESSING <i></i></div></header>
+<section class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span>AI IMAGE WORKFLOW</div><h1>Image enhancement<span>.</span></h1><p>Upscale the full image with Real-ESRGAN, then restore detected faces with CodeFormer.</p></div>
+<div class="engine-pill"><span></span><div><b>2× UPSCALE</b><small>REAL-ESRGAN + CODEFORMER</small></div></div></section>
+<div class="image-workspace"><section class="primary-column">
+<div class="panel"><div class="panel-heading"><div><span class="step-tag">01</span><h2>Source image</h2></div><span class="panel-meta">PNG · JPG · WEBP · BMP · TIFF</span></div>
+<label class="dropzone" id="dropzone" for="imageInput"><input id="imageInput" type="file" accept=".png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff">
+<span class="upload-symbol">↑</span><strong id="dropTitle">Drop your image here</strong><span class="drop-subtitle" id="dropSubtitle">or <em>browse files</em> from your computer</span><span class="drop-limit">YOUR IMAGE IS PROCESSED LOCALLY · MAX 100 MB</span></label>
+<div class="file-row hidden" id="fileRow"><div class="file-type">IMAGE</div><div class="file-info"><b id="fileName">image.png</b><small id="fileSize">Ready to process</small></div><button class="icon-button" id="removeFile" type="button">×</button></div></div>
+<div class="panel"><div class="panel-heading"><div><span class="step-tag">02</span><h2>Enhancement settings</h2></div><span class="panel-meta">2× OUTPUT</span></div>
+<div class="setting-row"><div class="setting-copy"><label for="fidelity">CodeFormer fidelity weight</label><p>Higher values preserve more of the original face.</p></div><div class="range-control"><output id="fidelityValue">0.80</output><input id="fidelity" type="range" min="0" max="1" step=".01" value=".80"></div></div>
+<div class="setting-row"><div class="setting-copy"><label for="faceStrength">Face restoration blend</label><p>Controls how strongly restored faces are applied.</p></div><div class="range-control"><output id="faceStrengthValue">0.65</output><input id="faceStrength" type="range" min="0" max="1" step=".01" value=".65"></div></div>
+<div class="setting-row"><div class="setting-copy"><label for="esrganStrength">Real-ESRGAN blend strength</label><p>Controls the amount of AI-enhanced detail in the upscaled image.</p></div><div class="range-control"><output id="esrganStrengthValue">0.65</output><input id="esrganStrength" type="range" min=".01" max="1" step=".01" value=".65"></div></div>
+<div class="settings-note"><span>✳</span>Real-ESRGAN produces a 2× image. CodeFormer only changes detected faces; images without faces still receive full-image enhancement.</div>
+<button class="run-button" id="startButton" type="button" disabled><span class="run-icon">▶</span>Enhance image<span class="button-arrow">↗</span></button></div>
+</section><aside class="secondary-column">
+<div class="panel status-panel"><div class="panel-heading"><div><span class="step-tag">03</span><h2>Job monitor</h2></div><span class="status-chip idle" id="statusChip"><i></i>IDLE</span></div>
+<div class="status-message" id="statusMessage">Ready when you are.</div><div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+<div class="progress-meta"><span id="progressLabel">WAITING FOR INPUT</span><b id="progressPercent">0%</b></div>
+<div class="metric-grid"><div class="metric"><small>FACES</small><strong id="faceMetric">—</strong></div><div class="metric"><small>INPUT</small><strong id="inputMetric">—</strong></div><div class="metric"><small>OUTPUT</small><strong id="outputMetric">—</strong></div></div>
+<div class="job-log" id="jobLog"><div class="log-empty">Processing activity will appear here.</div></div></div>
+<div class="panel output-panel"><div class="panel-heading"><div><span class="step-tag">04</span><h2>Enhanced image</h2></div><span class="panel-meta">PNG</span></div>
+<div class="output-empty" id="outputEmpty"><div class="output-glyph">▧</div><b>No output yet</b><span>Your enhanced image will appear here.</span></div>
+<div class="hidden" id="outputReady"><div class="image-preview"><div class="preview-card"><img id="originalPreview" alt="Original image"><small>ORIGINAL</small></div><div class="preview-card"><img id="enhancedPreview" alt="Enhanced image"><small>ENHANCED · 2×</small></div></div></div>
+<a class="download-button disabled" id="downloadButton" href="/api/download" aria-disabled="true"><span>↓</span>Download enhanced image</a><div class="output-foot"><span>↗</span>Saved as a full-resolution PNG.</div></div>
+</aside></div><footer class="page-footer"><span>FRAMEWORK <b>·</b> REAL-ESRGAN + CODEFORMER</span><span>BUILT FOR LOCAL GPU PROCESSING</span></footer>
+</main></div><div class="toast" id="toast" role="status"></div>
+<script src="{{ url_for('static', filename='js/image_app.js') }}"></script></body></html>
