@@ -172,7 +172,11 @@ def create_audio_muxer(silent_video: Path, original: Path, final: Path) -> None:
 
     command = [
         ffmpeg, "-y", "-i", str(silent_video), "-i", str(original),
-        "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "copy",
+        "-map", "0:v:0", "-map", "1:a?",
+        # OpenCV writes mp4v, which many browsers cannot decode in an HTML5 video element.
+        # Produce browser-compatible H.264 video and AAC audio instead.
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
         "-shortest", "-movflags", "+faststart", str(final),
     ]
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
