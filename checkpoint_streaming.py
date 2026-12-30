@@ -1,10 +1,23 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import ctypes
+import gc
 from typing import Any
 
 import torch
 from safetensors import safe_open
+
+
+def trim_host_working_set() -> None:
+    """Return reclaimable Python/PyTorch pages to Windows between block groups."""
+    gc.collect()
+    if not hasattr(ctypes, "windll"):
+        return
+    try:
+        process = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.psapi.EmptyWorkingSet(process)
+    except (AttributeError, OSError):
+        pass
 
 
 def load_safetensors_module(
@@ -15,11 +28,7 @@ def load_safetensors_module(
     device: torch.device | str,
     dtype: torch.dtype = torch.float16,
 ) -> int:
-    """Load one named module from a safetensors file without materializing other weights.
-
-    The destination module must have been constructed on the meta device.
-    Tensor payloads are read individually and transferred directly to the target device.
-    """
+    """Load one named module from a safetensors file without materializing other weights."""
     if not checkpoint_prefix.endswith("."):
         checkpoint_prefix += "."
 
