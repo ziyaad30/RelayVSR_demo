@@ -69,13 +69,13 @@ def main() -> None:
     print("Staging Flash block 0 from safetensors...")
     with safe_open(str(FLASH_PATH), framework="pt", device="cpu") as f:
         flash_bytes = load_safetensors_module(
-            f, flash.blocks[0], checkpoint_prefix="blocks.0",
+            f, flash.backbone.blocks[0], checkpoint_prefix="backbone.blocks.0",
             device=DEVICE, dtype=DTYPE,
         )
     flash_peak = torch.cuda.max_memory_allocated()
-    if any(p.device.type != "cuda" for p in flash.blocks[0].parameters()):
+    if any(p.device.type != "cuda" for p in flash.backbone.blocks[0].parameters()):
         raise RuntimeError("Flash block parameters were not staged onto CUDA.")
-    unload_module_to_meta(flash.blocks[0])
+    unload_module_to_meta(flash.backbone.blocks[0])
     if any(p.device.type != "meta" for p in flash.blocks[0].parameters()):
         raise RuntimeError("Flash block did not release its CUDA storage.")
     torch.cuda.synchronize()
