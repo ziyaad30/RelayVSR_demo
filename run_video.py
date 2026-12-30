@@ -21,17 +21,17 @@ from tqdm import tqdm
 # ---------------------------------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-INPUT_VIDEO = Path(r"C:\Users\User\Desktop\tests\lite_video\outputs\video.mp4")
-OUTPUT_VIDEO = PROJECT_ROOT / "outputs" / "codeformer_restored.mp4"
+INPUT_VIDEO = Path(os.environ.get("CODEFORMER_INPUT", r"C:\Users\User\Desktop\tests\lite_video\outputs\video.mp4"))
+OUTPUT_VIDEO = Path(os.environ.get("CODEFORMER_OUTPUT", str(PROJECT_ROOT / "outputs" / "codeformer_restored.mp4")))
 
 # CodeFormer controls:
 # Higher FIDELITY_WEIGHT preserves the original face more strongly.
 # RESTORE_STRENGTH blends the restored face result with the original frame.
-FIDELITY_WEIGHT = 0.80
-RESTORE_STRENGTH = 0.65
+FIDELITY_WEIGHT = float(os.environ.get("CODEFORMER_FIDELITY", "0.80"))
+RESTORE_STRENGTH = float(os.environ.get("CODEFORMER_STRENGTH", "0.65"))
 
 # 0 means process the whole video. Set to e.g. 24 for a one-second test.
-MAX_FRAMES = 48
+MAX_FRAMES = int(os.environ.get("CODEFORMER_MAX_FRAMES", "48"))
 
 # Mobile RetinaFace is lighter than the ResNet50 detector.
 DETECTION_MODEL = "retinaface_mobile0.25"
