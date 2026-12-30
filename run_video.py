@@ -32,6 +32,8 @@ RESTORE_STRENGTH = float(os.environ.get("CODEFORMER_STRENGTH", "0.65"))
 
 # 0 means process the whole video. Set to e.g. 24 for a one-second test.
 MAX_FRAMES = int(os.environ.get("CODEFORMER_MAX_FRAMES", "0"))
+BACKGROUND_ENHANCE = os.environ.get("CODEFORMER_BG_ENHANCE", "0") == "1"
+BACKGROUND_STRENGTH = float(os.environ.get("CODEFORMER_BG_STRENGTH", "0.35"))
 
 # Mobile RetinaFace is lighter than the ResNet50 detector.
 DETECTION_MODEL = "retinaface_mobile0.25"
@@ -141,6 +143,20 @@ def configure_imports() -> None:
     os.chdir(CODEFORMER_ROOT)
 
 
+def enhance_frame_details(frame: np.ndarray, strength: float) -> np.ndarray:
+    """Apply restrained luminance-only local contrast and sharpening."""
+    if strength <= 0:
+        return frame
+    lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+    luminance, a_channel, b_channel = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=1.0 + 0.35 * strength, tileGridSize=(8, 8))
+    enhanced = clahe.apply(luminance)
+    blurred = cv2.GaussianBlur(enhanced, (0, 0), 1.0)
+    amount = 0.55 * strength
+    sharpened = cv2.addWeighted(enhanced, 1.0 + amount, blurred, -amount, 0)
+    merged = cv2.merge((sharpened, a_channel, b_channel))
+    return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+
 def create_audio_muxer(silent_video: Path, original: Path, final: Path) -> None:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
@@ -190,6 +206,7 @@ def main() -> None:
     print(f"Input:  {INPUT_VIDEO}")
     print(f"Output: {OUTPUT_VIDEO}")
     print(f"CodeFormer fidelity: {FIDELITY_WEIGHT:.2f}; blend: {RESTORE_STRENGTH:.2f}")
+    print("Background detail enhancement: " + ("ON" if BACKGROUND_ENHANCE else "OFF") + f"; strength: {BACKGROUND_STRENGTH:.2f}")
     print("Loading CodeFormer (FP32; no GFPGAN, no Real-ESRGAN)...", flush=True)
 
     net = CodeFormer(
@@ -247,8 +264,9 @@ def main() -> None:
                     break
 
                 original = frame.copy()
+                working_frame = enhance_frame_details(original, BACKGROUND_STRENGTH) if BACKGROUND_ENHANCE else original
                 face_helper.clean_all()
-                face_helper.read_image(frame)
+                face_helper.read_image(working_frame)
                 face_count = face_helper.get_face_landmarks_5(
                     only_center_face=False, resize=640, eye_dist_threshold=5
                 )
@@ -276,19 +294,19 @@ def main() -> None:
                     face_helper.get_inverse_affine(None)
                     restored = face_helper.paste_faces_to_input_image()
                     if restored is not None:
-                        if restored.shape[:2] != original.shape[:2]:
+                        if restored.shape[:2] != working_frame.shape[:2]:
                             restored = cv2.resize(
                                 restored, (width, height), interpolation=cv2.INTER_LANCZOS4
                             )
                         frame_out = cv2.addWeighted(
-                            original, 1.0 - RESTORE_STRENGTH,
+                            working_frame, 1.0 - RESTORE_STRENGTH,
                             restored, RESTORE_STRENGTH, 0.0,
                         )
                     else:
                         frame_out = original
                 else:
                     no_face_frames += 1
-                    frame_out = original
+                    frame_out = working_frame
 
                 writer.write(frame_out)
                 restored_frames += 1
